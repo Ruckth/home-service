@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Merchant Improvement Plan - UX, Performance, Architecture</title>
+  <style>
+    :root { --ink:#172026; --muted:#5f6b76; --line:#d9e1e7; --soft:#f5f7f9; --good:#0f766e; --warn:#b45309; --bad:#b42318; }
+    body { margin:0; font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:white; }
+    main { max-width:1120px; margin:0 auto; padding:32px 20px 64px; }
+    h1 { font-size:34px; line-height:1.1; margin:0 0 8px; }
+    h2 { font-size:24px; margin:34px 0 12px; }
+    h3 { font-size:18px; margin:22px 0 8px; }
+    .lede { color:var(--muted); font-size:16px; max-width:850px; }
+    .tag { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:2px 9px; margin:2px 4px 2px 0; font-size:12px; color:var(--muted); }
+    .card { border:1px solid var(--line); border-radius:10px; padding:16px; background:white; margin:12px 0; }
+    .soft { background:var(--soft); }
+    .good { color:var(--good); font-weight:700; }
+    .warn { color:var(--warn); font-weight:700; }
+    .bad { color:var(--bad); font-weight:700; }
+    table { width:100%; border-collapse:collapse; margin:12px 0 22px; }
+    th,td { border:1px solid var(--line); padding:9px; text-align:left; vertical-align:top; }
+    th { background:var(--soft); }
+    code { background:var(--soft); padding:1px 5px; border-radius:5px; }
+    ul { padding-left:22px; }
+    li { margin:5px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Merchant Improvement Plan</h1>
+  <p class="lede">Prioritized merchant-side improvement plan for UX/UI, performance, and code architecture. This file is the persistent context for the next merchant implementation loops.</p>
+  <p>
+    <span class="tag">Role: Merchant / Admin / Technician</span>
+    <span class="tag">Inputs: merchant-review.html + screenshots</span>
+    <span class="tag">Primary routes: /merchant, /admin, /tech/jobs/[id]</span>
+  </p>
+
+  <h2>Efficient Tool Plan</h2>
+  <table>
+    <tr><th>Tool</th><th>Use now</th><th>Use in future CI / workflow</th></tr>
+    <tr><td>Playwright</td><td class="good">Used for responsive screenshots, overlay checks, console errors, and timing.</td><td>Add scripted admin happy path: lead -> quote -> booking -> assign -> complete -> pay -> review -> retention.</td></tr>
+    <tr><td>Convex seed script</td><td class="bad">Missing and now the biggest test gap.</td><td>Create deterministic data for admin and technician routes, including a valid job ID.</td></tr>
+    <tr><td>axe-core with Playwright</td><td>Not installed.</td><td>Audit dashboard controls, buttons, form fields, labels, and keyboard navigation.</td></tr>
+    <tr><td>React Testing Library</td><td>Not used in this pass.</td><td>Unit-test status rules, button disabled state, and admin row actions.</td></tr>
+    <tr><td>Convex function tests</td><td>Not used in this pass.</td><td>Test idempotent payment collection, retention status transitions, duplicate review case prevention, and technician conflict logic.</td></tr>
+    <tr><td>Bundle analyzer</td><td>Not installed.</td><td>Track admin/merchant client bundle growth as dashboard gets denser.</td></tr>
+  </table>
+
+  <h2>Phase 1 - Merchant UX/UI Improvements</h2>
+  <table>
+    <tr><th>Priority</th><th>Improvement</th><th>Why</th><th>Implementation notes</th><th>Acceptance test</th></tr>
+    <tr>
+      <td class="bad">P0</td>
+      <td>Seeded technician workflow demo</td>
+      <td>The technician route cannot be visually tested without a real job ID.</td>
+      <td>Add <code>convex/seed.ts</code> or a dev-only seed mutation that creates place, item, booking, job, payment, review, retention records.</td>
+      <td><code>/tech/jobs/[seeded-id]</code> shows full job packet, action flow, photos, and checklist on desktop/mobile.</td>
+    </tr>
+    <tr>
+      <td class="bad">P0</td>
+      <td>Admin row feedback and action audit trail</td>
+      <td>Actions exist but do not show row-level saving/success/error. Operators need confidence that actions completed.</td>
+      <td>Add local action state keyed by row ID and a small event log panel: accepted booking, assigned technician, payment collected, callback sent.</td>
+      <td>Clicking action disables only that row, shows success state, and updates the row without page confusion.</td>
+    </tr>
+    <tr>
+      <td class="warn">P1</td>
+      <td>Merchant setup stepper and live preview</td>
+      <td>The setup form is comprehensive but long, especially on mobile.</td>
+      <td>Split into Profile, Media, Service, Booking, Ops metadata, Preview. Show customer card preview on desktop.</td>
+      <td>Merchant can complete setup in clear steps and preview public page before publishing.</td>
+    </tr>
+    <tr>
+      <td class="warn">P1</td>
+      <td>Real quote builder</td>
+      <td>Admin currently sends a default one-line quote. Real field service needs labor/parts/discount/valid-until/follow-up.</td>
+      <td>Add quote drawer/modal with editable line items, total, validity, follow-up date, and send channel template.</td>
+      <td>Qualified lead can produce quote with multiple line items and follow-up status appears in needs-action queue.</td>
+    </tr>
+    <tr>
+      <td class="warn">P1</td>
+      <td>Mobile admin collapsible sections</td>
+      <td>Dashboard density is good for desktop but long on mobile.</td>
+      <td>Use tabs or accordion for Needs Action, Leads, Dispatch, Payments, Review, Retention.</td>
+      <td>On 390px viewport, admin reaches needs-action and dispatch within one screen without endless scrolling.</td>
+    </tr>
+    <tr>
+      <td>P2</td>
+      <td>Technician offline-friendly state</td>
+      <td>Field technicians may have weak signal in buildings.</td>
+      <td>Cache job packet after first load; queue photo/status changes for retry.</td>
+      <td>Page communicates offline state and prevents silent data loss.</td>
+    </tr>
+  </table>
+
+  <h2>Phase 2 - Merchant Performance Improvements</h2>
+  <table>
+    <tr><th>Priority</th><th>Improvement</th><th>Implementation notes</th><th>Metric</th></tr>
+    <tr><td class="bad">P0</td><td>Paginate dashboard queries</td><td><code>getOpsDashboard</code> currently collects global tables and slices in memory. Add place/user scoping, limits, and indexes per stage.</td><td>Admin query stays fast as records grow beyond demo data.</td></tr>
+    <tr><td class="warn">P1</td><td>Split admin dashboard into smaller components</td><td>Break <code>admin-dashboard.tsx</code> into stage panels, needs-action, lead inbox, dispatch, metrics.</td><td>Reduce re-render blast radius and improve maintainability.</td></tr>
+    <tr><td class="warn">P1</td><td>Use memoized derived metrics from query</td><td>Push heavy filtering/counting to Convex where appropriate, or return precomputed stage counts.</td><td>Less client work on admin page.</td></tr>
+    <tr><td>P2</td><td>Lazy-load rarely used admin panels</td><td>Payments, reviews, retention, and cases can be behind tabs/accordions.</td><td>Lower initial admin JS/render cost.</td></tr>
+  </table>
+
+  <h2>Phase 3 - Merchant Code Architecture Improvements</h2>
+  <table>
+    <tr><th>Priority</th><th>Improvement</th><th>Files / Area</th><th>Why</th></tr>
+    <tr><td class="bad">P0</td><td>Tenant/merchant scoping</td><td><code>convex/schema.ts</code>, <code>convex/marketplace.ts</code></td><td>Current dashboard is global. Production SaaS needs merchant ownership, auth, and place-level permissioning.</td></tr>
+    <tr><td class="bad">P0</td><td>Formal workflow state machines</td><td>Leads, quotes, bookings, jobs, payments, reviews, retention</td><td>Prevents illegal transitions like payment before completion or job status jumps.</td></tr>
+    <tr><td class="warn">P1</td><td>Convex seed + fixtures</td><td><code>convex/seed.ts</code>, report/test fixtures</td><td>Enables reliable review, tests, and screenshots for technician and admin happy paths.</td></tr>
+    <tr><td class="warn">P1</td><td>Action command layer</td><td><code>src/lib/ops-actions.ts</code> or Convex action wrappers</td><td>Centralizes admin mutation behavior, success/error messages, and optimistic updates.</td></tr>
+    <tr><td class="warn">P1</td><td>Schema parity with demo content</td><td>Places/items schema</td><td>Demo has FAQs/reviews/warranty at place level; live schema should support this cleanly or adapters should be explicit.</td></tr>
+    <tr><td>P2</td><td>Audit/event table</td><td>New Convex table</td><td>Field-service operations need accountability: who accepted, who assigned, who collected payment, who resolved a case.</td></tr>
+  </table>
+
+  <h2>Suggested Merchant Playwright Tests</h2>
+  <div class="card soft">
+    <ul>
+      <li>Merchant setup publishes quote-only service and bookable instant service.</li>
+      <li>Admin needs-action queue shows new leads, pending quotes, requested bookings, unpaid completed jobs, low reviews, due callbacks, and open cases.</li>
+      <li>Admin quick action flow: qualify lead -> send quote -> accept booking -> assign technician -> collect payment.</li>
+      <li>Retention actions: mark sent and dismiss update row status.</li>
+      <li>Service recovery action: resolve case updates row status.</li>
+      <li>Technician seeded job: accept -> on the way -> arrived -> working -> add before/after photos -> complete.</li>
+      <li>Server rejects completing job without before and after photos.</li>
+      <li>No Next.js error overlay and no console errors on merchant routes.</li>
+    </ul>
+  </div>
+
+  <h2>Next Implementation Order</h2>
+  <table>
+    <tr><th>Order</th><th>Batch</th><th>Reason</th></tr>
+    <tr><td>1</td><td>Convex seed data and seeded technician route</td><td>Unlocks reliable visual and automated testing for the full merchant workflow.</td></tr>
+    <tr><td>2</td><td>Admin row action feedback and audit log</td><td>Makes existing actions feel production-grade and safer.</td></tr>
+    <tr><td>3</td><td>Merchant setup stepper and preview</td><td>Improves onboarding conversion and data quality.</td></tr>
+    <tr><td>4</td><td>Real quote builder</td><td>Completes the sales process for non-instant services.</td></tr>
+    <tr><td>5</td><td>Tenant/auth scoping</td><td>Required before production multi-merchant use.</td></tr>
+  </table>
+</main>
+</body>
+</html>

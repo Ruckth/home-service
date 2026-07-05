@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Customer UX Review - Home Services SaaS</title>
+  <style>
+    :root { color-scheme: light; --ink:#172026; --muted:#5f6b76; --line:#d9e1e7; --soft:#f5f7f9; --good:#0f766e; --warn:#b45309; --bad:#b42318; }
+    body { margin:0; font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:white; }
+    main { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+    h1 { font-size:34px; line-height:1.1; margin:0 0 8px; }
+    h2 { font-size:24px; margin:34px 0 12px; }
+    h3 { font-size:18px; margin:22px 0 8px; }
+    p { margin:8px 0; }
+    a { color:#0f5f8f; }
+    .lede { color:var(--muted); font-size:16px; max-width:850px; }
+    .grid { display:grid; gap:14px; }
+    .cols-3 { grid-template-columns:repeat(3,1fr); }
+    .card { border:1px solid var(--line); border-radius:10px; padding:16px; background:#fff; }
+    .soft { background:var(--soft); }
+    .tag { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:2px 9px; margin:2px 4px 2px 0; font-size:12px; color:var(--muted); }
+    .good { color:var(--good); font-weight:700; }
+    .warn { color:var(--warn); font-weight:700; }
+    .bad { color:var(--bad); font-weight:700; }
+    table { width:100%; border-collapse:collapse; margin:12px 0 20px; }
+    th,td { border:1px solid var(--line); padding:9px; text-align:left; vertical-align:top; }
+    th { background:var(--soft); }
+    figure { margin:16px 0 24px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; }
+    figure img { display:block; width:100%; height:auto; border-top:1px solid var(--line); }
+    figcaption { padding:10px 12px; font-weight:700; background:var(--soft); }
+    .shotgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px,390px); gap:14px; align-items:start; }
+    ul { padding-left:22px; }
+    li { margin:5px 0; }
+    code { background:var(--soft); padding:1px 5px; border-radius:5px; }
+    @media (max-width: 900px) { .cols-3, .shotgrid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Customer UX Review</h1>
+  <p class="lede">Detailed customer-side review for the Home Services SaaS. This report covers discovery, place pages, quote/booking paths, review, and book-again retention. Screenshots were captured in both desktop and mobile viewports.</p>
+  <p>
+    <span class="tag">Captured: 2026-07-05 Asia/Bangkok</span>
+    <span class="tag">Desktop: 1440 x 1000</span>
+    <span class="tag">Mobile: 390 x 844</span>
+    <span class="tag">Tool used: Playwright + Chrome</span>
+    <span class="tag">Verification: pnpm lint, pnpm build</span>
+  </p>
+
+  <section class="grid cols-3">
+    <div class="card soft"><strong>Overall customer readiness</strong><br /><span class="good">Strong MVP</span><br />Discovery, trust, lead capture, instant/request booking, private review, and repeat reminder surfaces are present.</div>
+    <div class="card soft"><strong>Most important remaining risk</strong><br /><span class="warn">Live backend dependency</span><br />Some token pages and booking persistence need seeded/live Convex data for full end-to-end proof.</div>
+    <div class="card soft"><strong>Testing status</strong><br /><span class="good">Clean</span><br />Final screenshot pass showed no Next.js error overlays and no console errors on the captured customer routes.</div>
+  </section>
+
+  <h2>Testing Method And Efficient Tools</h2>
+  <table>
+    <tr><th>Tool</th><th>Used In This Report</th><th>Why It Is Efficient</th></tr>
+    <tr><td>Playwright with system Chrome</td><td>Captured all screenshots, checked console errors, checked Next.js overlays, gathered browser navigation timing.</td><td>One tool covers visual regression, responsive viewports, route smoke tests, and basic runtime quality.</td></tr>
+    <tr><td><code>pnpm lint</code></td><td>Passed after report-time code/data fix.</td><td>Catches React/TypeScript/Next lint issues quickly before visual review.</td></tr>
+    <tr><td><code>pnpm build</code></td><td>Passed after report-time code/data fix.</td><td>Confirms type checking, route compilation, and production build viability.</td></tr>
+    <tr><td>Screenshot manifest</td><td><code>reports/home-services/screenshot-manifest.json</code></td><td>Preserves route, viewport, timing, overlay, console error, and screenshot metadata so context is not lost.</td></tr>
+  </table>
+
+  <h2>Customer Route Matrix</h2>
+  <table>
+    <tr><th>Screen</th><th>Route</th><th>Desktop result</th><th>Mobile result</th><th>Notes</th></tr>
+    <tr><td>Catalog</td><td><code>/</code></td><td class="good">Pass</td><td class="good">Pass</td><td>Search, seller CTA, service cards, bookable/review badges render.</td></tr>
+    <tr><td>Quote-first place</td><td><code>/places/bangkok-home-fix</code></td><td class="good">Pass</td><td class="good">Pass</td><td>Strong trust hierarchy and quote path. No direct booking for this merchant, which is correct for the demo data.</td></tr>
+    <tr><td>Bookable place</td><td><code>/places/clean-air-ac-service</code></td><td class="good">Pass</td><td class="good">Pass</td><td>Exercises instant booking service data, warranty, repeat cycle, and booking panel.</td></tr>
+    <tr><td>Review</td><td><code>/review/demo-token</code></td><td class="good">Pass</td><td class="good">Pass</td><td>Fallback token flow renders private review/recovery explanation.</td></tr>
+    <tr><td>Book again</td><td><code>/book-again/demo-token</code></td><td class="good">Pass</td><td class="good">Pass</td><td>Fallback token flow explains retention reminder behavior.</td></tr>
+  </table>
+
+  <h2>Screenshot Review</h2>
+
+  <h3>1. Catalog / Discovery</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Catalog</figcaption><img src="assets/customer-catalog-desktop.png" alt="Customer catalog desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Catalog</figcaption><img src="assets/customer-catalog-mobile.png" alt="Customer catalog mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> The first screen immediately explains the marketplace promise, includes search, seller CTA, operational metrics, and service place cards. The latest catalog cards now surface review average, bookable count, warranty, and service-cycle indicators.</p>
+    <p><strong>UX gaps:</strong> The headline is still broad and operational rather than strongly customer-outcome driven. The customer may need one more cue such as “book AC cleaning today” or “compare price and availability” to understand the consumer value in under 5 seconds.</p>
+    <p><strong>Mobile:</strong> Layout stacks correctly and the search remains usable. The image carousel takes significant vertical space, which is visually rich but may push service cards below the fold.</p>
+  </div>
+
+  <h3>2. Quote-First Place Page: Bangkok Home Fix</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Quote-first place</figcaption><img src="assets/customer-place-desktop.png" alt="Bangkok Home Fix desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Quote-first place</figcaption><img src="assets/customer-place-mobile.png" alt="Bangkok Home Fix mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> Place name, city, area, review average, phone, LINE, Facebook, warranty, before/after photos, and reminder trust signals are visible early. This is a good fit for repair services where scope is uncertain and a quote-first path is normal.</p>
+    <p><strong>UX gaps:</strong> The customer sees several trust blocks before the actual service list. This is useful, but for urgent repair intent, a compact “what can I do now?” strip near the first viewport could improve conversion: Call, LINE, Request quote.</p>
+    <p><strong>Data quality:</strong> The page has distinct service categories and warranty labels. The quote-required path is clear, but the lead form still relies on free text rather than a guided repair intake.</p>
+  </div>
+
+  <h3>3. Quote / Lead Section</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Quote section</figcaption><img src="assets/customer-place-booking-desktop.png" alt="Bangkok Home Fix quote section desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Quote section</figcaption><img src="assets/customer-place-booking-mobile.png" alt="Bangkok Home Fix quote section mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> Quote-required services are not forced into an inaccurate instant booking model. The lead form captures name, contact, preferred channel, problem, and preferred time.</p>
+    <p><strong>UX gaps:</strong> The form would convert better with problem templates by category: leak, outlet, light fixture, access notes, urgency, photos. This should reduce low-quality leads and speed merchant qualification.</p>
+  </div>
+
+  <h3>4. Bookable Place: Clean Air AC Service</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Bookable AC place</figcaption><img src="assets/customer-bookable-place-desktop.png" alt="Clean Air AC desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Bookable AC place</figcaption><img src="assets/customer-bookable-place-mobile.png" alt="Clean Air AC mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> This page demonstrates the strongest customer conversion path: instant booking, 5.0 review proof, repeat service cycle, warranty, FAQ, before/after proof, and service comparison.</p>
+    <p><strong>Issue found and fixed during testing:</strong> The original AC gallery had a duplicate image URL that caused a React duplicate key warning. It was fixed in <code>src/lib/demo-data.ts</code>, then screenshots were recaptured with no console errors.</p>
+  </div>
+
+  <h3>5. Booking Panel</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - AC booking section</figcaption><img src="assets/customer-bookable-booking-desktop.png" alt="AC booking section desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - AC booking section</figcaption><img src="assets/customer-bookable-booking-mobile.png" alt="AC booking section mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> The panel is structured into service/scope, schedule, and contact/access. It calculates price/duration, supports add-ons, shows warranty and repeat-cycle badges, and communicates instant vs merchant approval expectations.</p>
+    <p><strong>UX gaps:</strong> On mobile, the booking flow is comprehensive but long. A sticky mini-summary with selected service, date, and total would reduce cognitive load. The form also needs photo upload for repair/diagnosis paths once UploadThing is wired into customer intake.</p>
+  </div>
+
+  <h3>6. Review Page</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Review token page</figcaption><img src="assets/customer-review-desktop.png" alt="Review page desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Review token page</figcaption><img src="assets/customer-review-mobile.png" alt="Review page mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> The page correctly frames review as private merchant feedback first. Low scores create a recovery path before asking for public reviews, which protects merchant reputation and improves customer care.</p>
+    <p><strong>UX gaps:</strong> The demo token cannot show actual job/service context. Live review links should show merchant name, service, date, technician, and maybe before/after completion proof.</p>
+  </div>
+
+  <h3>7. Book Again / Retention Page</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Book again token page</figcaption><img src="assets/customer-book-again-desktop.png" alt="Book again desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Book again token page</figcaption><img src="assets/customer-book-again-mobile.png" alt="Book again mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> The page explains why the customer is receiving a repeat-service reminder and gives a clear route back to booking. The model supports service-specific cycles rather than one generic interval.</p>
+    <p><strong>UX gaps:</strong> Live reminder pages should preselect the previous merchant/service and show the last visit date, due date, and recommended cadence. The backend query now supports that when live data exists.</p>
+  </div>
+
+  <h2>Customer Performance Snapshot</h2>
+  <table>
+    <tr><th>Route</th><th>Viewport</th><th>DOM ready</th><th>Load event</th><th>Full test elapsed</th><th>Notes</th></tr>
+    <tr><td><code>/</code></td><td>Desktop / Mobile</td><td>81ms / 59ms</td><td>181ms / 169ms</td><td>~1.25-1.29s</td><td>Fast local dev render. Full elapsed includes screenshot stabilization wait.</td></tr>
+    <tr><td><code>/places/bangkok-home-fix</code></td><td>Desktop / Mobile</td><td>59ms / 68ms</td><td>174ms / 176ms</td><td>~4.5-4.8s</td><td>Elapsed includes demo fallback wait. Production should remove this delay with live data or faster fallback.</td></tr>
+    <tr><td><code>/places/clean-air-ac-service</code></td><td>Desktop / Mobile</td><td>63ms / 60ms</td><td>175ms / 167ms</td><td>~4.3-4.9s</td><td>Clean after duplicate gallery URL fix. Same fallback-delay note applies.</td></tr>
+    <tr><td><code>/review/demo-token</code></td><td>Desktop / Mobile</td><td>78ms / 79ms</td><td>192ms / 196ms</td><td>~1.76s</td><td>Token fallback route renders reliably.</td></tr>
+    <tr><td><code>/book-again/demo-token</code></td><td>Desktop / Mobile</td><td>67ms / 66ms</td><td>174ms / 170ms</td><td>~1.74s</td><td>Token fallback route renders reliably.</td></tr>
+  </table>
+
+  <h2>Customer Findings By Severity</h2>
+  <table>
+    <tr><th>Severity</th><th>Finding</th><th>Recommended action</th></tr>
+    <tr><td class="warn">P1</td><td>Place pages wait for Convex before falling back to demo, causing several seconds of perceived delay in local/demo mode.</td><td>Use immediate seeded data in development or a faster timeout; show skeleton that matches final layout.</td></tr>
+    <tr><td class="warn">P1</td><td>Quote-first lead intake is still too free-form for repair services.</td><td>Add category-specific guided questions and photo upload on customer intake.</td></tr>
+    <tr><td class="warn">P1</td><td>Mobile booking flow is long and could lose context.</td><td>Add sticky booking summary and progress state for long forms.</td></tr>
+    <tr><td>P2</td><td>Review/book-again demo tokens lack real job context.</td><td>Seed realistic demo token records or provide local demo fallback records.</td></tr>
+    <tr><td class="good">Fixed</td><td>Duplicate AC gallery URL caused React key warning.</td><td>Fixed in demo data and recaptured screenshots cleanly.</td></tr>
+  </table>
+</main>
+</body>
+</html>

@@ -1,0 +1,402 @@
+[
+  {
+    "role": "customer",
+    "name": "catalog",
+    "route": "/",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/customer-catalog-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-catalog-desktop.png",
+    "elapsedMs": 1290,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Home Service Post service Merchant pages and customer leads Find local service sellers without losing the customer thread. Customers can search, compare, request a quote, and return later. Merchants get a simple place page and a fast posting flow. Sell a servi",
+    "timing": {
+      "domContentLoaded": 81,
+      "loadEvent": 181,
+      "transferSize": 6385,
+      "encodedBodySize": 6085
+    }
+  },
+  {
+    "role": "customer",
+    "name": "catalog",
+    "route": "/",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/customer-catalog-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-catalog-mobile.png",
+    "elapsedMs": 1252,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Home Service Post service Merchant pages and customer leads Find local service sellers without losing the customer thread. Customers can search, compare, request a quote, and return later. Merchants get a simple place page and a fast posting flow. Sell a servi",
+    "timing": {
+      "domContentLoaded": 59,
+      "loadEvent": 169,
+      "transferSize": 6382,
+      "encodedBodySize": 6082
+    }
+  },
+  {
+    "role": "customer",
+    "name": "place",
+    "route": "/places/bangkok-home-fix",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/customer-place-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-place-desktop.png",
+    "elapsedMs": 4511,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Bangkok Bangkok Home Fix Fast repairs for condos, shops, and townhomes. A compact team for urgent home repairs, leak checks, small electrical work, and maintenance visits around central Bangkok. Sukhumvit, Silom, Sathorn 4.5/5 · 2 reviews ",
+    "timing": {
+      "domContentLoaded": 59,
+      "loadEvent": 174,
+      "transferSize": 4983,
+      "encodedBodySize": 4683
+    }
+  },
+  {
+    "role": "customer",
+    "name": "place",
+    "route": "/places/bangkok-home-fix",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/customer-place-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-place-mobile.png",
+    "elapsedMs": 4789,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Bangkok Bangkok Home Fix Fast repairs for condos, shops, and townhomes. A compact team for urgent home repairs, leak checks, small electrical work, and maintenance visits around central Bangkok. Sukhumvit, Silom, Sathorn 4.5/5 · 2 reviews ",
+    "timing": {
+      "domContentLoaded": 68,
+      "loadEvent": 176,
+      "transferSize": 4984,
+      "encodedBodySize": 4684
+    }
+  },
+  {
+    "role": "customer",
+    "name": "place-booking",
+    "route": "/places/bangkok-home-fix#book",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/customer-place-booking-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-place-booking-desktop.png",
+    "elapsedMs": 4836,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Bangkok Bangkok Home Fix Fast repairs for condos, shops, and townhomes. A compact team for urgent home repairs, leak checks, small electrical work, and maintenance visits around central Bangkok. Sukhumvit, Silom, Sathorn 4.5/5 · 2 reviews ",
+    "timing": {
+      "domContentLoaded": 62,
+      "loadEvent": 156,
+      "transferSize": 4986,
+      "encodedBodySize": 4686
+    }
+  },
+  {
+    "role": "customer",
+    "name": "place-booking",
+    "route": "/places/bangkok-home-fix#book",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/customer-place-booking-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-place-booking-mobile.png",
+    "elapsedMs": 4838,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Bangkok Bangkok Home Fix Fast repairs for condos, shops, and townhomes. A compact team for urgent home repairs, leak checks, small electrical work, and maintenance visits around central Bangkok. Sukhumvit, Silom, Sathorn 4.5/5 · 2 reviews ",
+    "timing": {
+      "domContentLoaded": 58,
+      "loadEvent": 166,
+      "transferSize": 4980,
+      "encodedBodySize": 4680
+    }
+  },
+  {
+    "role": "customer",
+    "name": "review",
+    "route": "/review/demo-token",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/customer-review-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-review-desktop.png",
+    "elapsedMs": 1762,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Home review Review your service Your feedback helps the merchant improve and gives future customers confidence. This is private merchant feedback first. Scores of 1-3 open a recovery case before the team asks for any public Google or Facebook review. Rating 1 ",
+    "timing": {
+      "domContentLoaded": 78,
+      "loadEvent": 192,
+      "transferSize": 6459,
+      "encodedBodySize": 6159
+    }
+  },
+  {
+    "role": "customer",
+    "name": "review",
+    "route": "/review/demo-token",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/customer-review-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-review-mobile.png",
+    "elapsedMs": 1759,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Home review Review your service Your feedback helps the merchant improve and gives future customers confidence. This is private merchant feedback first. Scores of 1-3 open a recovery case before the team asks for any public Google or Facebook review. Rating 1 ",
+    "timing": {
+      "domContentLoaded": 79,
+      "loadEvent": 196,
+      "transferSize": 6456,
+      "encodedBodySize": 6156
+    }
+  },
+  {
+    "role": "customer",
+    "name": "book-again",
+    "route": "/book-again/demo-token",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/customer-book-again-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-book-again-desktop.png",
+    "elapsedMs": 1748,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Home book again Book again This reminder link will prefill the previous service when live data is available. Reminder pending Service-cycle reminders are created after paid jobs so the merchant can call back at the right time. Same service The previous service",
+    "timing": {
+      "domContentLoaded": 67,
+      "loadEvent": 174,
+      "transferSize": 6253,
+      "encodedBodySize": 5953
+    }
+  },
+  {
+    "role": "customer",
+    "name": "book-again",
+    "route": "/book-again/demo-token",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/customer-book-again-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-book-again-mobile.png",
+    "elapsedMs": 1736,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Home book again Book again This reminder link will prefill the previous service when live data is available. Reminder pending Service-cycle reminders are created after paid jobs so the merchant can call back at the right time. Same service The previous service",
+    "timing": {
+      "domContentLoaded": 66,
+      "loadEvent": 170,
+      "transferSize": 6252,
+      "encodedBodySize": 5952
+    }
+  },
+  {
+    "role": "merchant",
+    "name": "merchant-setup",
+    "route": "/merchant",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/merchant-merchant-setup-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/merchant-merchant-setup-desktop.png",
+    "elapsedMs": 2067,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Open merchant posting Merchant setup Create a place page and post the first thing you sell. Set up the merchant profile, first service, sales flow, warranty, repeat cycle, and technician checklist so the public page and ops dashboard have useful data f",
+    "timing": {
+      "domContentLoaded": 151,
+      "loadEvent": 358,
+      "transferSize": 9099,
+      "encodedBodySize": 8799
+    }
+  },
+  {
+    "role": "merchant",
+    "name": "merchant-setup",
+    "route": "/merchant",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/merchant-merchant-setup-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/merchant-merchant-setup-mobile.png",
+    "elapsedMs": 1361,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Open merchant posting Merchant setup Create a place page and post the first thing you sell. Set up the merchant profile, first service, sales flow, warranty, repeat cycle, and technician checklist so the public page and ops dashboard have useful data f",
+    "timing": {
+      "domContentLoaded": 55,
+      "loadEvent": 166,
+      "transferSize": 9101,
+      "encodedBodySize": 8801
+    }
+  },
+  {
+    "role": "merchant",
+    "name": "admin",
+    "route": "/admin",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/merchant-admin-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/merchant-admin-desktop.png",
+    "elapsedMs": 1822,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Convex live Operations command center Close the work, collect the money, win the next visit. A field-service view for fast lead response, quote follow-up, dispatch, payment visibility, review recovery, and repeat sales. Today's pressure po",
+    "timing": {
+      "domContentLoaded": 67,
+      "loadEvent": 175,
+      "transferSize": 9855,
+      "encodedBodySize": 9555
+    }
+  },
+  {
+    "role": "merchant",
+    "name": "admin",
+    "route": "/admin",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/merchant-admin-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/merchant-admin-mobile.png",
+    "elapsedMs": 1810,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Convex live Operations command center Close the work, collect the money, win the next visit. A field-service view for fast lead response, quote follow-up, dispatch, payment visibility, review recovery, and repeat sales. Today's pressure po",
+    "timing": {
+      "domContentLoaded": 75,
+      "loadEvent": 182,
+      "transferSize": 9854,
+      "encodedBodySize": 9554
+    }
+  },
+  {
+    "role": "merchant",
+    "name": "tech-job-empty",
+    "route": "/tech/jobs/demo-job",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/merchant-tech-job-empty-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/merchant-tech-job-empty-desktop.png",
+    "elapsedMs": 2383,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Loading job...",
+    "timing": {
+      "domContentLoaded": 711,
+      "loadEvent": 807,
+      "transferSize": 4933,
+      "encodedBodySize": 4633
+    }
+  },
+  {
+    "role": "merchant",
+    "name": "tech-job-empty",
+    "route": "/tech/jobs/demo-job",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/merchant-tech-job-empty-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/merchant-tech-job-empty-mobile.png",
+    "elapsedMs": 1733,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Loading job...",
+    "timing": {
+      "domContentLoaded": 61,
+      "loadEvent": 162,
+      "transferSize": 4933,
+      "encodedBodySize": 4633
+    }
+  },
+  {
+    "role": "customer",
+    "name": "bookable-place",
+    "route": "/places/clean-air-ac-service",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/customer-bookable-place-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-bookable-place-desktop.png",
+    "elapsedMs": 4377,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Nonthaburi Clean Air AC Service Air conditioning cleaning with clear visit windows. Book routine AC cleaning, odor checks, and water-drip fixes with photos before and after each visit. Rattanathibet, Bang Yai, Ngam Wong Wan 5.0/5 · 2 revie",
+    "timing": {
+      "domContentLoaded": 63,
+      "loadEvent": 175,
+      "transferSize": 4981,
+      "encodedBodySize": 4681
+    }
+  },
+  {
+    "role": "customer",
+    "name": "bookable-place",
+    "route": "/places/clean-air-ac-service",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/customer-bookable-place-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-bookable-place-mobile.png",
+    "elapsedMs": 4348,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Nonthaburi Clean Air AC Service Air conditioning cleaning with clear visit windows. Book routine AC cleaning, odor checks, and water-drip fixes with photos before and after each visit. Rattanathibet, Bang Yai, Ngam Wong Wan 5.0/5 · 2 revie",
+    "timing": {
+      "domContentLoaded": 60,
+      "loadEvent": 167,
+      "transferSize": 4977,
+      "encodedBodySize": 4677
+    }
+  },
+  {
+    "role": "customer",
+    "name": "bookable-booking",
+    "route": "/places/clean-air-ac-service#book",
+    "viewport": "desktop",
+    "width": 1440,
+    "height": 1000,
+    "file": "assets/customer-bookable-booking-desktop.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-bookable-booking-desktop.png",
+    "elapsedMs": 4906,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Nonthaburi Clean Air AC Service Air conditioning cleaning with clear visit windows. Book routine AC cleaning, odor checks, and water-drip fixes with photos before and after each visit. Rattanathibet, Bang Yai, Ngam Wong Wan 5.0/5 · 2 revie",
+    "timing": {
+      "domContentLoaded": 71,
+      "loadEvent": 180,
+      "transferSize": 4982,
+      "encodedBodySize": 4682
+    }
+  },
+  {
+    "role": "customer",
+    "name": "bookable-booking",
+    "route": "/places/clean-air-ac-service#book",
+    "viewport": "mobile",
+    "width": 390,
+    "height": 844,
+    "file": "assets/customer-bookable-booking-mobile.png",
+    "absFile": "/Users/macbook/Development/home-service/reports/home-services/assets/customer-bookable-booking-mobile.png",
+    "elapsedMs": 4881,
+    "overlayCount": 0,
+    "errors": [],
+    "bodyText": "Catalog Post service Nonthaburi Clean Air AC Service Air conditioning cleaning with clear visit windows. Book routine AC cleaning, odor checks, and water-drip fixes with photos before and after each visit. Rattanathibet, Bang Yai, Ngam Wong Wan 5.0/5 · 2 revie",
+    "timing": {
+      "domContentLoaded": 68,
+      "loadEvent": 179,
+      "transferSize": 4978,
+      "encodedBodySize": 4678
+    }
+  }
+]

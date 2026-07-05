@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Customer Improvement Plan - UX, Performance, Architecture</title>
+  <style>
+    :root { --ink:#172026; --muted:#5f6b76; --line:#d9e1e7; --soft:#f5f7f9; --good:#0f766e; --warn:#b45309; --bad:#b42318; }
+    body { margin:0; font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:white; }
+    main { max-width:1120px; margin:0 auto; padding:32px 20px 64px; }
+    h1 { font-size:34px; line-height:1.1; margin:0 0 8px; }
+    h2 { font-size:24px; margin:34px 0 12px; }
+    h3 { font-size:18px; margin:22px 0 8px; }
+    .lede { color:var(--muted); font-size:16px; max-width:850px; }
+    .tag { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:2px 9px; margin:2px 4px 2px 0; font-size:12px; color:var(--muted); }
+    .card { border:1px solid var(--line); border-radius:10px; padding:16px; background:white; margin:12px 0; }
+    .soft { background:var(--soft); }
+    .good { color:var(--good); font-weight:700; }
+    .warn { color:var(--warn); font-weight:700; }
+    .bad { color:var(--bad); font-weight:700; }
+    table { width:100%; border-collapse:collapse; margin:12px 0 22px; }
+    th,td { border:1px solid var(--line); padding:9px; text-align:left; vertical-align:top; }
+    th { background:var(--soft); }
+    code { background:var(--soft); padding:1px 5px; border-radius:5px; }
+    ul { padding-left:22px; }
+    li { margin:5px 0; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Customer Improvement Plan</h1>
+  <p class="lede">Prioritized customer-side improvement plan for UX/UI, performance, and code architecture. This file is intended to preserve context for the next implementation loop.</p>
+  <p>
+    <span class="tag">Role: Customer</span>
+    <span class="tag">Inputs: customer-review.html + screenshots</span>
+    <span class="tag">Primary routes: /, /places/[slug], /review/[token], /book-again/[token]</span>
+  </p>
+
+  <h2>Efficient Tool Plan</h2>
+  <table>
+    <tr><th>Tool</th><th>Use now</th><th>Use in future CI</th></tr>
+    <tr><td>Playwright</td><td class="good">Used during this review for desktop/mobile screenshots, console errors, overlay checks, and timing.</td><td>Add a committed smoke suite for catalog, quote-first place, bookable place, review, and book-again.</td></tr>
+    <tr><td>axe-core with Playwright</td><td>Not installed in this repo yet.</td><td>Add accessibility checks for labels, heading order, keyboard flow, contrast, and focus visibility.</td></tr>
+    <tr><td>Lighthouse CI</td><td>Not run in this local pass.</td><td>Track LCP, CLS, TBT, image weight, and mobile performance budgets.</td></tr>
+    <tr><td>Next bundle analyzer</td><td>Not installed yet.</td><td>Audit client bundle growth after booking/admin complexity increases.</td></tr>
+    <tr><td>Convex seed script</td><td>Needed.</td><td>Seed deterministic customer scenarios: instant booking, request booking, review token, book-again token.</td></tr>
+  </table>
+
+  <h2>Phase 1 - Customer UX/UI Improvements</h2>
+  <table>
+    <tr><th>Priority</th><th>Improvement</th><th>Why</th><th>Implementation notes</th><th>Acceptance test</th></tr>
+    <tr>
+      <td class="bad">P0</td>
+      <td>Guided repair intake for quote-first services</td>
+      <td>Bangkok Home Fix lead form is still mostly free text. Merchants need structured info for faster qualification.</td>
+      <td>Add category templates in <code>place-page.tsx</code>: plumbing leak, electrical issue, AC repair. Store answers in <code>leads.answers</code>.</td>
+      <td>Submit quote lead with structured answers; admin lead row shows service, urgency, property/access, and photos field placeholder.</td>
+    </tr>
+    <tr>
+      <td class="bad">P0</td>
+      <td>Customer photo upload in lead/request flow</td>
+      <td>Home services often require photos before quote or dispatch.</td>
+      <td>Reuse <code>UploadThingImageField</code> for customer intake or create a lighter customer-safe upload component.</td>
+      <td>Lead stores photo URLs and admin can see “photos attached” in lead row.</td>
+    </tr>
+    <tr>
+      <td class="warn">P1</td>
+      <td>Sticky mobile booking summary</td>
+      <td>Booking panel is complete but long on mobile; users can lose selected service/date/total.</td>
+      <td>Add compact sticky footer inside <code>BookingPanel</code> after customer selects date: service, total, date, submit CTA.</td>
+      <td>On 390px viewport, summary remains visible without overlapping form fields.</td>
+    </tr>
+    <tr>
+      <td class="warn">P1</td>
+      <td>Immediate demo fallback or seeded local data</td>
+      <td>Place routes spend several seconds waiting before demo fallback in local mode.</td>
+      <td>Reduce timeout or detect unavailable Convex sync faster. Better: seed Convex data locally.</td>
+      <td>Place page meaningful content appears under 1s in local demo mode.</td>
+    </tr>
+    <tr>
+      <td class="warn">P1</td>
+      <td>Post-submit confirmation page/receipt preview</td>
+      <td>Inline confirmation is useful but may feel transient.</td>
+      <td>Add confirmation state panel with booking/request ID, reminders, reschedule link placeholder, and LINE message template.</td>
+      <td>After submit, customer sees next steps, contact channel, reminder cadence, and “save this booking” cue.</td>
+    </tr>
+    <tr>
+      <td>P2</td>
+      <td>Customer trust hierarchy variants by service type</td>
+      <td>Emergency repairs and scheduled cleaning have different decision factors.</td>
+      <td>Use service category to reorder trust chips: emergency speed, warranty, photos, reviews, repeat cycle.</td>
+      <td>AC page emphasizes repeat/warranty; plumbing page emphasizes speed/photos/quote.</td>
+    </tr>
+  </table>
+
+  <h2>Phase 2 - Customer Performance Improvements</h2>
+  <table>
+    <tr><th>Priority</th><th>Improvement</th><th>Implementation notes</th><th>Metric</th></tr>
+    <tr><td class="bad">P0</td><td>Image optimization and stable dimensions</td><td>Move remote image usage to Next Image or explicitly define responsive dimensions/aspect-ratio for all hero/gallery/card images.</td><td>Reduce layout shift; improve Lighthouse LCP/CLS.</td></tr>
+    <tr><td class="warn">P1</td><td>Split heavy client components</td><td><code>place-page.tsx</code> is a large client component. Move static trust/FAQ/review sections to server-compatible components when possible.</td><td>Reduce client JS and hydration cost.</td></tr>
+    <tr><td class="warn">P1</td><td>Precompute demo fallback</td><td>Do not wait 2.5s for demo fallback when Convex is not reachable in local mode.</td><td>Customer place route apparent load under 1s locally.</td></tr>
+    <tr><td>P2</td><td>Add route-level performance budget</td><td>Use Lighthouse CI or Playwright timing thresholds for catalog and place pages.</td><td>Fail CI if local route load/timing regresses above agreed threshold.</td></tr>
+  </table>
+
+  <h2>Phase 3 - Customer Code Architecture Improvements</h2>
+  <table>
+    <tr><th>Priority</th><th>Improvement</th><th>Files</th><th>Why</th></tr>
+    <tr><td class="bad">P0</td><td>Extract intake schema and service templates</td><td><code>src/lib/intake.ts</code>, <code>src/components/marketplace/place-page.tsx</code></td><td>Prevents free-form lead chaos and keeps quote data consistent.</td></tr>
+    <tr><td class="warn">P1</td><td>Separate customer place sections</td><td><code>place-page.tsx</code> into <code>PlaceHero</code>, <code>ServiceComparison</code>, <code>TrustProof</code>, <code>LeadCard</code></td><td>Current file is doing too much. Smaller components will make UX iteration safer.</td></tr>
+    <tr><td class="warn">P1</td><td>Unify demo/live data shape</td><td><code>src/lib/demo-data.ts</code>, Convex return types</td><td>Demo-only fields like reviews/faqs/warranty should either exist in Convex schema or have explicit adapter types.</td></tr>
+    <tr><td>P2</td><td>Token page demo fixtures</td><td><code>review-page.tsx</code>, <code>book-again-page.tsx</code></td><td>Allows full visual review without live token records.</td></tr>
+  </table>
+
+  <h2>Suggested Customer Playwright Tests</h2>
+  <div class="card soft">
+    <ul>
+      <li>Catalog renders search and service cards on desktop and mobile.</li>
+      <li>Quote-first place shows LINE/Call/Quote path and stores attribution in lead submission.</li>
+      <li>Bookable AC page shows price estimate, warranty, service cycle, date buttons, and confirmation next steps.</li>
+      <li>Review page: selecting rating 1-3 shows private recovery message.</li>
+      <li>Book-again page: live token routes back to the correct merchant place page.</li>
+      <li>No Next.js error overlay and no console errors on all customer routes.</li>
+    </ul>
+  </div>
+</main>
+</body>
+</html>

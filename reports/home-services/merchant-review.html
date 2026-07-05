@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Merchant UX Review - Home Services SaaS</title>
+  <style>
+    :root { color-scheme: light; --ink:#172026; --muted:#5f6b76; --line:#d9e1e7; --soft:#f5f7f9; --good:#0f766e; --warn:#b45309; --bad:#b42318; }
+    body { margin:0; font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:white; }
+    main { max-width:1180px; margin:0 auto; padding:32px 20px 64px; }
+    h1 { font-size:34px; line-height:1.1; margin:0 0 8px; }
+    h2 { font-size:24px; margin:34px 0 12px; }
+    h3 { font-size:18px; margin:22px 0 8px; }
+    .lede { color:var(--muted); font-size:16px; max-width:850px; }
+    .grid { display:grid; gap:14px; }
+    .cols-3 { grid-template-columns:repeat(3,1fr); }
+    .card { border:1px solid var(--line); border-radius:10px; padding:16px; background:white; }
+    .soft { background:var(--soft); }
+    .tag { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:2px 9px; margin:2px 4px 2px 0; font-size:12px; color:var(--muted); }
+    .good { color:var(--good); font-weight:700; }
+    .warn { color:var(--warn); font-weight:700; }
+    .bad { color:var(--bad); font-weight:700; }
+    table { width:100%; border-collapse:collapse; margin:12px 0 20px; }
+    th,td { border:1px solid var(--line); padding:9px; text-align:left; vertical-align:top; }
+    th { background:var(--soft); }
+    figure { margin:16px 0 24px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:white; }
+    figure img { display:block; width:100%; height:auto; border-top:1px solid var(--line); }
+    figcaption { padding:10px 12px; font-weight:700; background:var(--soft); }
+    .shotgrid { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px,390px); gap:14px; align-items:start; }
+    ul { padding-left:22px; }
+    li { margin:5px 0; }
+    code { background:var(--soft); padding:1px 5px; border-radius:5px; }
+    @media (max-width: 900px) { .cols-3, .shotgrid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Merchant UX Review</h1>
+  <p class="lede">Detailed merchant-side review for onboarding, command center operations, technician workflow entry, and post-job operations. Screenshots were captured in desktop and mobile viewports using the live local app.</p>
+  <p>
+    <span class="tag">Captured: 2026-07-05 Asia/Bangkok</span>
+    <span class="tag">Desktop: 1440 x 1000</span>
+    <span class="tag">Mobile: 390 x 844</span>
+    <span class="tag">Tool used: Playwright + Chrome</span>
+    <span class="tag">Verification: pnpm lint, pnpm build</span>
+  </p>
+
+  <section class="grid cols-3">
+    <div class="card soft"><strong>Overall merchant readiness</strong><br /><span class="good">Useful MVP</span><br />Merchant posting, lead inbox, quote creation, dispatch, payment, retention, reviews, and recovery cases are represented.</div>
+    <div class="card soft"><strong>Most important merchant gap</strong><br /><span class="warn">Seeded live workflow</span><br />Technician pages need a seeded job or demo fallback to be visually reviewable without live Convex records.</div>
+    <div class="card soft"><strong>Testing status</strong><br /><span class="good">Clean</span><br />Captured merchant routes had no Next.js error overlays and no console errors.</div>
+  </section>
+
+  <h2>Testing Method And Efficient Tools</h2>
+  <table>
+    <tr><th>Tool</th><th>Used In This Report</th><th>Why It Matters For Merchant Ops</th></tr>
+    <tr><td>Playwright with system Chrome</td><td>Captured responsive screenshots for setup, admin, and technician route shell. Checked console errors and Next.js overlays.</td><td>Best lightweight tool for repeated SaaS dashboard smoke checks and visual QA.</td></tr>
+    <tr><td><code>pnpm lint</code></td><td>Passed.</td><td>Catches component and hook mistakes before dashboard actions are tested manually.</td></tr>
+    <tr><td><code>pnpm build</code></td><td>Passed.</td><td>Confirms Convex-generated API calls and TSX types are production-build safe.</td></tr>
+    <tr><td>Screenshot manifest</td><td><code>reports/home-services/screenshot-manifest.json</code></td><td>Preserves route evidence and timings so review context can be revisited later.</td></tr>
+  </table>
+
+  <h2>Merchant Route Matrix</h2>
+  <table>
+    <tr><th>Screen</th><th>Route</th><th>Desktop result</th><th>Mobile result</th><th>Notes</th></tr>
+    <tr><td>Merchant setup</td><td><code>/merchant</code></td><td class="good">Pass</td><td class="good">Pass</td><td>Now captures merchant profile, service, booking model, price, duration, repeat cycle, warranty, and checklist.</td></tr>
+    <tr><td>Admin command center</td><td><code>/admin</code></td><td class="good">Pass</td><td class="good">Pass</td><td>Needs-action queue, filters, funnel, pressure metrics, stage panels, and operational actions render.</td></tr>
+    <tr><td>Technician route shell</td><td><code>/tech/jobs/demo-job</code></td><td class="warn">Limited</td><td class="warn">Limited</td><td>Route renders loading shell because no seeded live job exists for this ID. This is a data/demo limitation, not a route crash.</td></tr>
+  </table>
+
+  <h2>Screenshot Review</h2>
+
+  <h3>1. Merchant Setup / Onboarding</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Merchant setup</figcaption><img src="assets/merchant-merchant-setup-desktop.png" alt="Merchant setup desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Merchant setup</figcaption><img src="assets/merchant-merchant-setup-mobile.png" alt="Merchant setup mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> The screen now explains merchant setup as an operational data entry flow, not just a listing form. It gathers the merchant profile, contact channels, images, first service, sales flow, price path, price unit, base price, duration, repeat cycle, warranty, and technician checklist.</p>
+    <p><strong>Why this matters:</strong> These fields feed the customer page, booking panel, technician checklist, retention reminders, and admin reporting. This is much better than a static marketplace post.</p>
+    <p><strong>UX gaps:</strong> The form is long on mobile. It needs progressive sections with completion indicators, validation hints, and a preview panel showing how the customer card/page will look. It also needs presets by service category: AC, cleaning, plumbing, electrical, moving.</p>
+  </div>
+
+  <h3>2. Admin Command Center</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Admin command center</figcaption><img src="assets/merchant-admin-desktop.png" alt="Admin dashboard desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Admin command center</figcaption><img src="assets/merchant-admin-mobile.png" alt="Admin dashboard mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works:</strong> The admin page now feels like a field-service command center: pressure points, funnel strip, KPI cards, needs-action queue, lead filters, lead inbox, dispatch actions, quotes, bookings, jobs, payments, reviews, retention, and customer service cases.</p>
+    <p><strong>Operational actions present:</strong> qualify lead, send quote, accept request, assign technician, collect payment, mark retention sent, dismiss retention, resolve service case.</p>
+    <p><strong>UX gaps:</strong> The dashboard is dense. That is appropriate for ops, but mobile admin needs stronger section collapse/expand behavior and a persistent “Needs action” top nav. Row actions also need optimistic feedback and per-row loading states.</p>
+    <p><strong>Data completeness:</strong> Current dashboard metrics include open leads, pending quotes, requested bookings, assigned jobs, unpaid completed work, open cases, due reminders, revenue, average job value, quote acceptance rate, and completion rate.</p>
+  </div>
+
+  <h3>3. Technician Route Shell</h3>
+  <div class="shotgrid">
+    <figure><figcaption>Desktop - Technician route shell</figcaption><img src="assets/merchant-tech-job-empty-desktop.png" alt="Technician empty route desktop screenshot" /></figure>
+    <figure><figcaption>Mobile - Technician route shell</figcaption><img src="assets/merchant-tech-job-empty-mobile.png" alt="Technician empty route mobile screenshot" /></figure>
+  </div>
+  <div class="card">
+    <p><strong>What works in code:</strong> The technician component supports ordered status actions, job packet summary, contact link, before/after photo capture, photo preview tiles, checklist progress, and server-side blocking of completion without before/after photos.</p>
+    <p><strong>What screenshot proves:</strong> The route shell loads without a crash, but the screenshot cannot validate the real technician UI because <code>/tech/jobs/demo-job</code> has no live seeded job record.</p>
+    <p><strong>Required next step:</strong> Add a Convex seed/demo job and an admin link to a guaranteed demo technician route, or add a local demo fallback in <code>TechJobPage</code>. Without this, visual QA for technician workflow depends on manually creating live data.</p>
+  </div>
+
+  <h2>Merchant Performance Snapshot</h2>
+  <table>
+    <tr><th>Route</th><th>Viewport</th><th>DOM ready</th><th>Load event</th><th>Full test elapsed</th><th>Notes</th></tr>
+    <tr><td><code>/merchant</code></td><td>Desktop / Mobile</td><td>151ms / 55ms</td><td>358ms / 166ms</td><td>~2.07s / ~1.36s</td><td>Heavier than catalog because the form includes UploadThing fields and more inputs.</td></tr>
+    <tr><td><code>/admin</code></td><td>Desktop / Mobile</td><td>67ms / 75ms</td><td>175ms / 182ms</td><td>~1.82s / ~1.81s</td><td>Good local render for a dense dashboard.</td></tr>
+    <tr><td><code>/tech/jobs/demo-job</code></td><td>Desktop / Mobile</td><td>711ms / 61ms</td><td>807ms / 162ms</td><td>~2.38s / ~1.73s</td><td>Shows loading state due missing demo job. Needs deterministic seed data.</td></tr>
+  </table>
+
+  <h2>Merchant Findings By Severity</h2>
+  <table>
+    <tr><th>Severity</th><th>Finding</th><th>Recommended action</th></tr>
+    <tr><td class="warn">P1</td><td>No seeded technician job route for visual QA.</td><td>Add seed data or local fallback job detail so technician workflow can be tested on every run.</td></tr>
+    <tr><td class="warn">P1</td><td>Admin row actions do not show per-row loading/success/error state.</td><td>Add action state by row ID and toast/event log feedback.</td></tr>
+    <tr><td class="warn">P1</td><td>Merchant setup is comprehensive but long on mobile.</td><td>Use stepper sections: profile, media, service, booking model, operations metadata, preview.</td></tr>
+    <tr><td>P2</td><td>Dashboard data is single-tenant/global in current query.</td><td>Add merchant/place scoping before multi-merchant production use.</td></tr>
+    <tr><td>P2</td><td>Quote builder is a one-click default quote, not a full builder.</td><td>Add line-item editor, optional parts/labor/tax, expiry, follow-up schedule, and quote preview.</td></tr>
+  </table>
+</main>
+</body>
+</html>
