@@ -489,21 +489,58 @@ export const createBooking = mutation({
   },
 });
 
+// Cap on rows read per table. Metrics stay correct at demo/small scale, and
+// the query no longer does an unbounded full-table collect that would grow
+// dangerous as records accumulate. Pass `placeId` for true per-merchant
+// scoping in production.
+const DASHBOARD_SCAN_LIMIT = 1000;
+const DASHBOARD_LIST_LIMIT = 50;
+
 export const getOpsDashboard = query({
-  args: {},
-  handler: async (ctx) => {
+  args: {
+    // Optional place scoping. Current single-merchant/demo callers omit it and
+    // get a bounded global view; production can pass a placeId to read only
+    // that merchant's rows via the by_place index.
+    placeId: v.optional(v.id("places")),
+  },
+  handler: async (ctx, args) => {
+    const { placeId } = args;
+    // Each table is read via its by_place index when a placeId is supplied
+    // (true per-merchant scoping), otherwise a bounded global scan. Queries are
+    // written per-table so return types stay precise. All reads are capped by
+    // DASHBOARD_SCAN_LIMIT so this never does an unbounded full-table collect.
     const [places, items, leads, bookings, quotes, jobs, payments, reviews, reminders, cases] =
       await Promise.all([
-        ctx.db.query("places").collect(),
-        ctx.db.query("items").collect(),
-        ctx.db.query("leads").collect(),
-        ctx.db.query("bookings").collect(),
-        ctx.db.query("quotes").collect(),
-        ctx.db.query("jobs").collect(),
-        ctx.db.query("payments").collect(),
-        ctx.db.query("reviews").collect(),
-        ctx.db.query("retentionReminders").collect(),
-        ctx.db.query("customerServiceCases").collect(),
+        placeId
+          ? ctx.db.get(placeId).then((place) => (place ? [place] : []))
+          : ctx.db.query("places").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("items").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("items").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("leads").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("leads").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("bookings").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("bookings").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("quotes").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("quotes").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("jobs").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("jobs").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("payments").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("payments").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("reviews").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("reviews").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("retentionReminders").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("retentionReminders").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("customerServiceCases").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("customerServiceCases").take(DASHBOARD_SCAN_LIMIT),
       ]);
 
     const revenue = payments
@@ -535,14 +572,14 @@ export const getOpsDashboard = query({
 
     return {
       places,
-      leads: enrichedLeads.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
-      bookings: enrichedBookings.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
-      quotes: quotes.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
-      jobs: jobs.sort((a, b) => b.assignedAt - a.assignedAt).slice(0, 50),
-      payments: payments.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
-      reviews: reviews.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
-      reminders: reminders.sort((a, b) => a.dueAt - b.dueAt).slice(0, 50),
-      cases: cases.sort((a, b) => b.createdAt - a.createdAt).slice(0, 50),
+      leads: enrichedLeads.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
+      bookings: enrichedBookings.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
+      quotes: quotes.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
+      jobs: jobs.sort((a, b) => b.assignedAt - a.assignedAt).slice(0, DASHBOARD_LIST_LIMIT),
+      payments: payments.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
+      reviews: reviews.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
+      reminders: reminders.sort((a, b) => a.dueAt - b.dueAt).slice(0, DASHBOARD_LIST_LIMIT),
+      cases: cases.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
       metrics: {
         leads: leads.length,
         quotes: quotes.length,
@@ -626,15 +663,31 @@ export const createQuote = mutation({
       })
     ),
     discount: v.optional(v.number()),
+    // Optional validity + follow-up windows (in days) from the quote builder.
+    // Defaults preserve the previous 7-day validity / 1-day follow-up behavior.
+    validDays: v.optional(v.number()),
+    followUpDays: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const now = Date.now();
-    const lineItems = args.lineItems.map((line) => ({
-      ...line,
-      total: line.qty * line.unitPrice,
-    }));
+    const day = 24 * 60 * 60 * 1000;
+    const lineItems = args.lineItems
+      .filter((line) => line.label.trim().length > 0)
+      .map((line) => ({
+        ...line,
+        label: line.label.trim(),
+        qty: Math.max(0, line.qty),
+        unitPrice: Math.max(0, line.unitPrice),
+        total: Math.max(0, line.qty) * Math.max(0, line.unitPrice),
+      }));
+    if (lineItems.length === 0) {
+      throw new Error("A quote needs at least one line item.");
+    }
     const subtotal = lineItems.reduce((sum, line) => sum + line.total, 0);
     const total = Math.max(0, subtotal - (args.discount ?? 0));
+    const validDays = args.validDays && args.validDays > 0 ? args.validDays : 7;
+    const followUpDays =
+      args.followUpDays && args.followUpDays > 0 ? args.followUpDays : 1;
     const quoteId = await ctx.db.insert("quotes", {
       placeId: args.placeId,
       leadId: args.leadId,
@@ -647,8 +700,8 @@ export const createQuote = mutation({
       total,
       currency: "THB",
       status: "sent",
-      validUntil: now + 7 * 24 * 60 * 60 * 1000,
-      followUpAt: now + 24 * 60 * 60 * 1000,
+      validUntil: now + validDays * day,
+      followUpAt: now + followUpDays * day,
       createdAt: now,
       updatedAt: now,
     });
@@ -783,6 +836,41 @@ function timeToMinutes(value: string) {
   return hours * 60 + minutes;
 }
 
+const JOB_STATUS_ORDER = [
+  "assigned",
+  "accepted",
+  "on_the_way",
+  "arrived",
+  "working",
+  "completed",
+] as const;
+
+type JobStatus = Doc<"jobs">["status"];
+
+// Enforce a forward-only job lifecycle. Allows staying on the same status
+// (repeated photo uploads while "working"), forward progress, and cancelling
+// any not-yet-completed job. Rejects backward jumps and reviving a finished job.
+function assertJobTransition(current: JobStatus, next: JobStatus) {
+  if (current === next) return;
+  if (next === "cancelled") {
+    if (current === "completed") {
+      throw new Error("A completed job cannot be cancelled.");
+    }
+    return;
+  }
+  if (current === "completed" || current === "cancelled") {
+    throw new Error(`Job is already ${current} and cannot change status.`);
+  }
+  const currentIndex = JOB_STATUS_ORDER.indexOf(current as never);
+  const nextIndex = JOB_STATUS_ORDER.indexOf(next as never);
+  if (nextIndex === -1) {
+    throw new Error(`Unknown job status: ${next}.`);
+  }
+  if (nextIndex < currentIndex) {
+    throw new Error(`Cannot move job from ${current} back to ${next}.`);
+  }
+}
+
 export const updateJobStatus = mutation({
   args: {
     jobId: v.id("jobs"),
@@ -801,6 +889,9 @@ export const updateJobStatus = mutation({
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
     if (!job) throw new Error("Job not found.");
+    // Workflow guard: jobs move forward through the status order (or cancel).
+    // Same-status updates are allowed so photo uploads during "working" work.
+    assertJobTransition(job.status, args.status);
     const patch: Partial<Doc<"jobs">> = { status: args.status };
     const beforePhotos = args.beforePhotoUrl
       ? [...job.beforePhotos, args.beforePhotoUrl]
@@ -847,6 +938,10 @@ export const collectPayment = mutation({
   handler: async (ctx, args) => {
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
+    // Workflow guard: payment cannot be collected before the job is completed.
+    if (booking.status !== "completed") {
+      throw new Error("Cannot collect payment before the job is completed.");
+    }
     const now = Date.now();
     const existingPaidPayment = await ctx.db
       .query("payments")

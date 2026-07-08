@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, useMemo, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import { ImagePlus, Loader2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ type UploadThingImageFieldProps =
       mode?: "single";
       name: string;
       placeholder?: string;
+      onValueChange?: (value: string) => void;
     }
   | {
       helpText?: string;
@@ -23,6 +24,7 @@ type UploadThingImageFieldProps =
       mode: "multiple";
       name: string;
       placeholder?: string;
+      onValueChange?: (value: string) => void;
     };
 
 export function UploadThingImageField({
@@ -31,6 +33,7 @@ export function UploadThingImageField({
   mode = "single",
   name,
   placeholder = "https://...",
+  onValueChange,
 }: UploadThingImageFieldProps) {
   const [urls, setUrls] = useState<string[]>([]);
   const [manualValue, setManualValue] = useState("");
@@ -38,6 +41,11 @@ export function UploadThingImageField({
   const inputId = useMemo(() => `${name}-upload`, [name]);
   const isMultiple = mode === "multiple";
   const fieldValue = isMultiple ? urls.join(", ") : urls[0] || manualValue;
+
+  useEffect(() => {
+    onValueChange?.(fieldValue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldValue]);
   const { isUploading, startUpload } = useUploadThing("merchantImage", {
     onUploadError(error) {
       setErrorMessage(error.message || "Could not upload this image.");

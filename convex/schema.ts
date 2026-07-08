@@ -131,6 +131,22 @@ export default defineSchema({
     coverImageUrl: v.string(),
     galleryImageUrls: v.array(v.string()),
     availability: v.optional(availabilityConfig),
+    // Customer-facing trust content. Previously demo-only; now first-class so
+    // live places can carry warranty, FAQs, and review proof too.
+    warrantyLabel: v.optional(v.string()),
+    faqs: v.optional(
+      v.array(v.object({ question: v.string(), answer: v.string() }))
+    ),
+    reviews: v.optional(
+      v.array(
+        v.object({
+          author: v.string(),
+          rating: v.number(),
+          comment: v.string(),
+          service: v.string(),
+        })
+      )
+    ),
     isActive: v.boolean(),
     createdAt: v.number(),
   })

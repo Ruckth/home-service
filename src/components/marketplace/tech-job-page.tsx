@@ -51,9 +51,19 @@ type JobDetail = {
 
 export function TechJobPage({ jobId }: { jobId: string }) {
   const convexReady = useConvexReady();
+  // Stable QA entry point: /tech/jobs/demo resolves to the seeded technician
+  // job so the workflow is reviewable without knowing a live job id.
+  const isDemoAlias = jobId === "demo";
+  const demoJob = useQuery(
+    api.seed.getDemoJob,
+    convexReady && isDemoAlias ? {} : "skip"
+  );
+  const resolvedJobId = isDemoAlias
+    ? (demoJob?.jobId as string | undefined)
+    : jobId;
   const data = useQuery(
     api.marketplace.getJobDetail,
-    convexReady ? { jobId: jobId as never } : "skip"
+    convexReady && resolvedJobId ? { jobId: resolvedJobId as never } : "skip"
   );
   const updateJobStatus = useMutation(api.marketplace.updateJobStatus);
   const [beforeUrl, setBeforeUrl] = useState("");
@@ -61,16 +71,16 @@ export function TechJobPage({ jobId }: { jobId: string }) {
   const detail = data as JobDetail | null | undefined;
 
   async function setStatus(status: "accepted" | "on_the_way" | "arrived" | "working" | "completed") {
-    if (!convexReady) return;
-    await updateJobStatus({ jobId: jobId as never, status });
+    if (!convexReady || !resolvedJobId) return;
+    await updateJobStatus({ jobId: resolvedJobId as never, status });
   }
 
   async function addPhoto(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!convexReady) return;
+    if (!convexReady || !resolvedJobId) return;
     if (beforeUrl) {
       await updateJobStatus({
-        jobId: jobId as never,
+        jobId: resolvedJobId as never,
         status: "working",
         beforePhotoUrl: beforeUrl,
       });
@@ -78,7 +88,7 @@ export function TechJobPage({ jobId }: { jobId: string }) {
     }
     if (afterUrl) {
       await updateJobStatus({
-        jobId: jobId as never,
+        jobId: resolvedJobId as never,
         status: "working",
         afterPhotoUrl: afterUrl,
       });
@@ -90,6 +100,11 @@ export function TechJobPage({ jobId }: { jobId: string }) {
     return <Shell message="Convex is not configured. Technician jobs need live data." />;
   }
 
+  if (isDemoAlias && demoJob === null) {
+    return (
+      <Shell message="No seeded demo job yet. Open /admin and run Seed demo workflow to create one." />
+    );
+  }
   if (detail === undefined) return <Shell message="Loading job..." />;
   if (detail === null) return <Shell message="Job not found." />;
 

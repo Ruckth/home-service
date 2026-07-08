@@ -93,6 +93,8 @@ export function BookingPanel({
   const [dateValue, setDateValue] = useState("");
   const [windowLabel, setWindowLabel] = useState("");
   const [status, setStatus] = useState<SubmitState>("idle");
+  const [bookingRef, setBookingRef] = useState<string | null>(null);
+  const formId = "booking-form";
 
   const availability = place.availability ?? DEFAULT_AVAILABILITY;
   const dateOptions = useMemo(
@@ -157,6 +159,7 @@ export function BookingPanel({
 
     // Demo mode: no Convex backend, so confirm locally without persistence.
     if (!convexReady || !place._id || !selectedItem._id) {
+      setBookingRef(null);
       setStatus(isInstant ? "confirmed" : "requested");
       return;
     }
@@ -178,6 +181,7 @@ export function BookingPanel({
         recurrence: cadence,
         ...(attribution ? { attribution } : {}),
       });
+      setBookingRef(result.bookingId as string);
       setStatus(result.status === "confirmed" ? "confirmed" : "requested");
     } catch {
       setStatus("error");
@@ -185,6 +189,7 @@ export function BookingPanel({
   }
 
   return (
+    <>
     <Card className="h-fit p-5">
       <div className="flex items-center gap-2">
         <CalendarClock className="size-5" />
@@ -214,7 +219,7 @@ export function BookingPanel({
           : "Tell us your scope and preferred slot — the merchant confirms the price and time before it's locked."}
       </p>
 
-      <form onSubmit={onSubmit} className="mt-5 space-y-5">
+      <form id={formId} onSubmit={onSubmit} className="mt-5 space-y-5 pb-2">
         <StepHeader
           step="1"
           title="Service and scope"
@@ -527,22 +532,17 @@ export function BookingPanel({
           </p>
         ) : null}
 
-        {status === "confirmed" ? (
+        {status === "confirmed" || status === "requested" ? (
           <ConfirmationNextSteps
-            status="confirmed"
+            status={status}
             dateValue={dateValue}
             windowLabel={selectedWindow.label}
             convexReady={convexReady}
             isInstant={isInstant}
-          />
-        ) : null}
-        {status === "requested" ? (
-          <ConfirmationNextSteps
-            status="requested"
-            dateValue={dateValue}
-            windowLabel={selectedWindow.label}
-            convexReady={convexReady}
-            isInstant={isInstant}
+            bookingRef={bookingRef}
+            place={place}
+            serviceTitle={selectedItem.title}
+            total={formatCurrency(quote.total, quote.currency)}
           />
         ) : null}
         {status === "error" ? (
@@ -552,6 +552,58 @@ export function BookingPanel({
         ) : null}
       </form>
     </Card>
+    <StickyMobileSummary
+      formId={formId}
+      serviceTitle={selectedItem.title}
+      dateValue={dateValue}
+      windowLabel={selectedWindow.label}
+      total={formatCurrency(quote.total, quote.currency)}
+      isInstant={isInstant}
+      status={status}
+    />
+    </>
+  );
+}
+
+function StickyMobileSummary({
+  formId,
+  serviceTitle,
+  dateValue,
+  windowLabel,
+  total,
+  isInstant,
+  status,
+}: {
+  formId: string;
+  serviceTitle: string;
+  dateValue: string;
+  windowLabel: string;
+  total: string;
+  isInstant: boolean;
+  status: SubmitState;
+}) {
+  // Only show once a date is picked and before a confirmation is shown, so the
+  // long mobile form keeps the key decision info + CTA in view.
+  if (!dateValue || status === "confirmed" || status === "requested") return null;
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 p-3 shadow-[0_-2px_10px_rgba(0,0,0,0.06)] backdrop-blur lg:hidden">
+      <div className="mx-auto flex max-w-3xl items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{serviceTitle}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {dateValue} · {windowLabel} · {total}
+          </p>
+        </div>
+        <Button type="submit" form={formId} disabled={status === "saving"}>
+          {status === "saving"
+            ? "Saving..."
+            : isInstant
+              ? "Confirm"
+              : "Request"}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -561,31 +613,46 @@ function ConfirmationNextSteps({
   windowLabel,
   convexReady,
   isInstant,
+  bookingRef,
+  place,
+  serviceTitle,
+  total,
 }: {
   status: "confirmed" | "requested";
   dateValue: string;
   windowLabel: string;
   convexReady: boolean;
   isInstant: boolean;
+  bookingRef: string | null;
+  place: Place;
+  serviceTitle: string;
+  total: string;
 }) {
   const tone =
     status === "confirmed"
       ? "border-emerald-200 bg-emerald-50 text-emerald-700"
       : "border-amber-200 bg-amber-50 text-amber-700";
+  const shortRef = bookingRef ? bookingRef.slice(-6).toUpperCase() : "PREVIEW";
 
   return (
     <div className={`rounded-lg border p-4 text-sm ${tone}`}>
-      <p className="flex items-center gap-2 font-medium">
-        {status === "confirmed" ? (
-          <CheckCircle2 className="size-4" />
-        ) : (
-          <Clock className="size-4" />
-        )}
-        {status === "confirmed" ? "Booking confirmed" : "Request sent"}
-      </p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-2 font-medium">
+          {status === "confirmed" ? (
+            <CheckCircle2 className="size-4" />
+          ) : (
+            <Clock className="size-4" />
+          )}
+          {status === "confirmed" ? "Booking confirmed" : "Request sent"}
+        </p>
+        <Badge variant="secondary">#{shortRef}</Badge>
+      </div>
       <p className="mt-2 leading-6">
+        {serviceTitle} · {total}
+      </p>
+      <p className="leading-6">
         {dateValue} · {windowLabel}
-        {convexReady ? " · saved to Convex" : " · demo preview"}
+        {convexReady ? " · saved" : " · demo preview"}
       </p>
       <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
         <span className="rounded-md bg-background/70 px-2 py-1">
@@ -599,6 +666,28 @@ function ConfirmationNextSteps({
           Final reminder
         </span>
       </div>
+      <p className="mt-3 text-xs">
+        Save reference <strong>#{shortRef}</strong>
+        {isInstant
+          ? ". You'll get reminders before the visit."
+          : `. ${place.name} will confirm the final price and time.`}
+      </p>
+      {place.lineUrl || place.phone ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {place.lineUrl ? (
+            <Button asChild size="sm" variant="outline">
+              <a href={place.lineUrl} target="_blank" rel="noreferrer">
+                Message on LINE
+              </a>
+            </Button>
+          ) : null}
+          {place.phone ? (
+            <Button asChild size="sm" variant="outline">
+              <a href={`tel:${place.phone}`}>Call {place.phone}</a>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

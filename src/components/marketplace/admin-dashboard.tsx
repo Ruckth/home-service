@@ -1,19 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, type ReactNode, useMemo, useState } from "react";
 import {
+  FormEvent,
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useState,
+} from "react";
+import {
+  Activity,
+  AlertCircle,
   ArrowLeft,
   Banknote,
   CalendarCheck,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
+  Database,
+  ExternalLink,
   Filter,
+  Loader2,
   MessageSquare,
+  Plus,
   Repeat,
   Send,
   Star,
+  Trash2,
   UserRoundCheck,
+  Wrench,
+  X,
 } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 
@@ -26,6 +42,86 @@ import { Separator } from "@/components/ui/separator";
 import { useConvexReady } from "@/components/marketplace/convex-provider";
 import { api } from "../../../convex/_generated/api";
 import { formatCurrency } from "@/lib/booking";
+import {
+  makeEventId,
+  OPS_ACTION_LABELS,
+  type OpsActionKey,
+  type OpsEvent,
+  type RowActionState,
+} from "@/lib/ops-actions";
+
+export type OpsActions = {
+  rowStates: Record<string, RowActionState>;
+  events: OpsEvent[];
+  runAction: (
+    rowId: string,
+    action: OpsActionKey,
+    fn: () => Promise<unknown>,
+    detail?: string
+  ) => Promise<void>;
+};
+
+// Per-row action state + operational event log. Keeps action feedback local to
+// the row and records a lightweight audit trail operators can scan.
+function useOpsActions(): OpsActions {
+  const [rowStates, setRowStates] = useState<Record<string, RowActionState>>({});
+  const [events, setEvents] = useState<OpsEvent[]>([]);
+
+  const runAction = useCallback<OpsActions["runAction"]>(
+    async (rowId, action, fn, detail) => {
+      setRowStates((current) => ({ ...current, [rowId]: "saving" }));
+      try {
+        await fn();
+        setRowStates((current) => ({ ...current, [rowId]: "success" }));
+        setEvents((current) =>
+          [
+            {
+              id: makeEventId(),
+              at: Date.now(),
+              action,
+              label: OPS_ACTION_LABELS[action],
+              detail,
+            },
+            ...current,
+          ].slice(0, 30)
+        );
+      } catch {
+        setRowStates((current) => ({ ...current, [rowId]: "error" }));
+      }
+    },
+    []
+  );
+
+  return { rowStates, events, runAction };
+}
+
+function ActionFeedback({ state }: { state: RowActionState | undefined }) {
+  if (state === "saving") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <Loader2 className="size-3 animate-spin" />
+        Saving
+      </span>
+    );
+  }
+  if (state === "success") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-emerald-600">
+        <CheckCircle2 className="size-3" />
+        Done
+      </span>
+    );
+  }
+  if (state === "error") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-destructive">
+        <AlertCircle className="size-3" />
+        Failed
+      </span>
+    );
+  }
+  return null;
+}
 
 type LeadStatus =
   | "new"
@@ -293,6 +389,7 @@ export function AdminDashboard() {
     convexReady ? {} : "skip"
   );
   const dashboard = (data as DashboardData | undefined) ?? fallback;
+  const ops = useOpsActions();
   const updateRetentionReminderStatus = useMutation(
     api.marketplace.updateRetentionReminderStatus
   );
@@ -372,6 +469,8 @@ export function AdminDashboard() {
           </div>
         </nav>
 
+        <DemoSeedBar convexReady={convexReady} />
+
         <header className="mb-6 grid gap-5 lg:grid-cols-[1fr_420px]">
           <div>
             <Badge variant="outline">Operations command center</Badge>
@@ -413,7 +512,12 @@ export function AdminDashboard() {
         <FunnelStrip dashboard={dashboard} />
         <KpiGrid dashboard={dashboard} />
 
-        <div className="mt-6">
+        <MobileSectionNav />
+
+        <div
+          id="needs-action"
+          className="mt-6 grid scroll-mt-16 gap-6 xl:grid-cols-[1.4fr_0.6fr]"
+        >
           <StagePanel
             icon={<ClipboardList />}
             title="Needs action"
@@ -421,6 +525,9 @@ export function AdminDashboard() {
             nextAction="Keep an eye on new leads, quote views, unpaid completed jobs, and low reviews."
             rows={needsActionRows}
           />
+          <div id="activity" className="scroll-mt-16">
+            <EventLogPanel events={ops.events} />
+          </div>
         </div>
 
         <Card className="mt-6 p-4">
@@ -471,11 +578,19 @@ export function AdminDashboard() {
         </Card>
 
         <div className="mt-6 grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-          <LeadInbox leads={filteredLeads} convexReady={convexReady} />
-          <PipelinePanel dashboard={dashboard} convexReady={convexReady} />
+          <div id="leads" className="scroll-mt-16">
+            <LeadInbox leads={filteredLeads} convexReady={convexReady} ops={ops} />
+          </div>
+          <div id="dispatch" className="scroll-mt-16">
+            <PipelinePanel
+              dashboard={dashboard}
+              convexReady={convexReady}
+              ops={ops}
+            />
+          </div>
         </div>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+        <CollapsibleStages>
           <StagePanel
             icon={<CalendarCheck />}
             title="Bookings"
@@ -548,16 +663,22 @@ export function AdminDashboard() {
                   : "normal",
               action:
                 reminder.status === "scheduled" ? (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={!convexReady}
+                      disabled={!convexReady || ops.rowStates[reminder._id] === "saving"}
                       onClick={() =>
-                        updateRetentionReminderStatus({
-                          reminderId: reminder._id as never,
-                          status: "sent",
-                        })
+                        ops.runAction(
+                          reminder._id,
+                          "retention_sent",
+                          () =>
+                            updateRetentionReminderStatus({
+                              reminderId: reminder._id as never,
+                              status: "sent",
+                            }),
+                          reminder.serviceLabel
+                        )
                       }
                     >
                       Mark sent
@@ -565,16 +686,23 @@ export function AdminDashboard() {
                     <Button
                       size="sm"
                       variant="ghost"
-                      disabled={!convexReady}
+                      disabled={!convexReady || ops.rowStates[reminder._id] === "saving"}
                       onClick={() =>
-                        updateRetentionReminderStatus({
-                          reminderId: reminder._id as never,
-                          status: "dismissed",
-                        })
+                        ops.runAction(
+                          reminder._id,
+                          "retention_dismissed",
+                          () =>
+                            updateRetentionReminderStatus({
+                              reminderId: reminder._id as never,
+                              status: "dismissed",
+                            }),
+                          reminder.serviceLabel
+                        )
                       }
                     >
                       Dismiss
                     </Button>
+                    <ActionFeedback state={ops.rowStates[reminder._id]} />
                   </div>
                 ) : undefined,
             }))}
@@ -592,22 +720,186 @@ export function AdminDashboard() {
               priority: item.status === "open" ? "high" : "low",
               action:
                 item.status === "open" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!convexReady}
-                    onClick={() =>
-                      resolveCustomerServiceCase({ caseId: item._id as never })
-                    }
-                  >
-                    Resolve
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!convexReady || ops.rowStates[item._id] === "saving"}
+                      onClick={() =>
+                        ops.runAction(
+                          item._id,
+                          "case_resolved",
+                          () =>
+                            resolveCustomerServiceCase({
+                              caseId: item._id as never,
+                            }),
+                          item.summary
+                        )
+                      }
+                    >
+                      Resolve
+                    </Button>
+                    <ActionFeedback state={ops.rowStates[item._id]} />
+                  </div>
                 ) : undefined,
             }))}
           />
-        </div>
+        </CollapsibleStages>
       </div>
     </main>
+  );
+}
+
+// Mobile-only quick navigation. On a 390px viewport the operator can jump
+// straight to needs-action, leads, dispatch, or the stage panels instead of
+// scrolling the full command center. Hidden on lg+ where everything fits.
+function MobileSectionNav() {
+  const links: Array<[string, string]> = [
+    ["Needs action", "#needs-action"],
+    ["Activity", "#activity"],
+    ["Leads", "#leads"],
+    ["Dispatch", "#dispatch"],
+    ["Stages", "#stages"],
+  ];
+  return (
+    <nav className="sticky top-0 z-30 -mx-4 mt-6 border-y border-border bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6 lg:hidden">
+      <div className="flex gap-2 overflow-x-auto">
+        {links.map(([label, href]) => (
+          <a
+            key={href}
+            href={href}
+            className="whitespace-nowrap rounded-full border border-border px-3 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {label}
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+// The lower stage grid (bookings, jobs, payments, reviews, retention, cases) is
+// dense and long on mobile. Collapse it behind a toggle on small screens so the
+// admin reaches needs-action and dispatch without endless scrolling; on lg+ it
+// always renders as the full multi-column grid.
+function CollapsibleStages({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section id="stages" className="mt-6 scroll-mt-16">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="mb-3 flex w-full items-center justify-between rounded-lg border border-border p-3 text-left lg:hidden"
+      >
+        <span className="text-sm font-medium">
+          Stage panels · bookings, jobs, payments, reviews, retention, cases
+        </span>
+        <ChevronDown
+          className={`size-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      <div
+        className={
+          open
+            ? "grid gap-6 lg:grid-cols-2 xl:grid-cols-3"
+            : "hidden gap-6 lg:grid lg:grid-cols-2 xl:grid-cols-3"
+        }
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function DemoSeedBar({ convexReady }: { convexReady: boolean }) {
+  const seedInfo = useQuery(api.seed.getSeedInfo, convexReady ? {} : "skip");
+  const seedDemoWorkflow = useMutation(api.seed.seedDemoWorkflow);
+  const [state, setState] = useState<"idle" | "seeding" | "done" | "error">(
+    "idle"
+  );
+  const seeded = Boolean(
+    seedInfo && "seeded" in seedInfo && seedInfo.seeded
+  );
+  const placeSlug =
+    seedInfo && "placeSlug" in seedInfo ? seedInfo.placeSlug : undefined;
+
+  async function runSeed() {
+    if (!convexReady) return;
+    setState("seeding");
+    try {
+      await seedDemoWorkflow({});
+      setState("done");
+    } catch {
+      setState("error");
+    }
+  }
+
+  return (
+    <Card className="mb-5 border-dashed p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 text-muted-foreground">
+            <Database className="size-5" />
+          </span>
+          <div>
+            <p className="font-medium">Demo / QA workflow data</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Seed a deterministic place, lead, quote, booking, assigned job,
+              paid job, review, and retention reminder so the technician route
+              and full funnel are reviewable without manual setup.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!convexReady || state === "seeding"}
+            onClick={runSeed}
+          >
+            {state === "seeding" ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <Database />
+            )}
+            {seeded ? "Re-seed demo workflow" : "Seed demo workflow"}
+          </Button>
+          <Button asChild size="sm" variant={seeded ? "default" : "secondary"}>
+            <Link href="/tech/jobs/demo">
+              <Wrench />
+              Open technician job
+            </Link>
+          </Button>
+          {seeded && placeSlug ? (
+            <Button asChild size="sm" variant="ghost">
+              <Link href={`/places/${placeSlug}`}>
+                Demo place
+                <ExternalLink />
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {state === "done" ? (
+        <p className="mt-3 flex items-center gap-2 text-sm text-emerald-600">
+          <CheckCircle2 className="size-4" />
+          Seeded. Open the technician job to run the status/photo/completion
+          flow.
+        </p>
+      ) : null}
+      {state === "error" ? (
+        <p className="mt-3 text-sm text-destructive">
+          Could not seed demo workflow. Check that Convex is running.
+        </p>
+      ) : null}
+      {!convexReady ? (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Convex is not configured. Run `pnpm exec convex dev` to enable
+          seeding.
+        </p>
+      ) : null}
+    </Card>
   );
 }
 
@@ -658,33 +950,24 @@ function KpiGrid({ dashboard }: { dashboard: DashboardData }) {
 function LeadInbox({
   leads,
   convexReady,
+  ops,
 }: {
   leads: DashboardLead[];
   convexReady: boolean;
+  ops: OpsActions;
 }) {
   const updateLeadStatus = useMutation(api.marketplace.updateLeadStatus);
-  const createQuote = useMutation(api.marketplace.createQuote);
-  const [savingId, setSavingId] = useState<string | null>(null);
+  const [quoteLead, setQuoteLead] = useState<DashboardLead | null>(null);
 
   async function qualify(lead: DashboardLead) {
     if (!convexReady) return;
-    setSavingId(lead._id);
-    await updateLeadStatus({ leadId: lead._id as never, status: "qualified" });
-    setSavingId(null);
-  }
-
-  async function quote(lead: DashboardLead) {
-    if (!convexReady) return;
-    setSavingId(lead._id);
-    await createQuote({
-      placeId: lead.placeId as never,
-      leadId: lead._id as never,
-      ...(lead.contactId ? { contactId: lead.contactId as never } : {}),
-      ...(lead.itemId ? { itemId: lead.itemId as never } : {}),
-      title: `Quote for ${lead.customerName}`,
-      lineItems: [{ label: "Service visit", qty: 1, unitPrice: 900 }],
-    });
-    setSavingId(null);
+    await ops.runAction(
+      lead._id,
+      "qualify",
+      () =>
+        updateLeadStatus({ leadId: lead._id as never, status: "qualified" }),
+      lead.customerName
+    );
   }
 
   return (
@@ -721,11 +1004,11 @@ function LeadInbox({
                 <Badge variant="outline">{lead.preferredTime}</Badge>
               ) : null}
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!convexReady || savingId === lead._id}
+                disabled={!convexReady || ops.rowStates[lead._id] === "saving"}
                 onClick={() => qualify(lead)}
               >
                 <UserRoundCheck />
@@ -733,26 +1016,271 @@ function LeadInbox({
               </Button>
               <Button
                 size="sm"
-                disabled={!convexReady || savingId === lead._id}
-                onClick={() => quote(lead)}
+                disabled={!convexReady || ops.rowStates[lead._id] === "saving"}
+                onClick={() => setQuoteLead(lead)}
               >
                 <Send />
-                Send quote
+                Build quote
               </Button>
+              <ActionFeedback state={ops.rowStates[lead._id]} />
             </div>
           </div>
         ))}
       </div>
+      {quoteLead ? (
+        <QuoteBuilder
+          lead={quoteLead}
+          convexReady={convexReady}
+          ops={ops}
+          onClose={() => setQuoteLead(null)}
+        />
+      ) : null}
     </Card>
+  );
+}
+
+type QuoteLine = { label: string; qty: number; unitPrice: number };
+
+function QuoteBuilder({
+  lead,
+  convexReady,
+  ops,
+  onClose,
+}: {
+  lead: DashboardLead;
+  convexReady: boolean;
+  ops: OpsActions;
+  onClose: () => void;
+}) {
+  const createQuote = useMutation(api.marketplace.createQuote);
+  const [title, setTitle] = useState(`Quote for ${lead.customerName}`);
+  const [lines, setLines] = useState<QuoteLine[]>([
+    { label: lead.itemTitle || "Service visit", qty: 1, unitPrice: 900 },
+  ]);
+  const [discount, setDiscount] = useState(0);
+  const [validDays, setValidDays] = useState(7);
+  const [followUpDays, setFollowUpDays] = useState(1);
+
+  const subtotal = lines.reduce(
+    (sum, line) => sum + Math.max(0, line.qty) * Math.max(0, line.unitPrice),
+    0
+  );
+  const total = Math.max(0, subtotal - discount);
+  const canSend =
+    convexReady &&
+    lines.some((line) => line.label.trim().length > 0) &&
+    ops.rowStates[lead._id] !== "saving";
+
+  function updateLine(index: number, patch: Partial<QuoteLine>) {
+    setLines((current) =>
+      current.map((line, i) => (i === index ? { ...line, ...patch } : line))
+    );
+  }
+  function addLine() {
+    setLines((current) => [...current, { label: "", qty: 1, unitPrice: 0 }]);
+  }
+  function removeLine(index: number) {
+    setLines((current) =>
+      current.length > 1 ? current.filter((_, i) => i !== index) : current
+    );
+  }
+
+  async function send() {
+    if (!canSend) return;
+    await ops.runAction(
+      lead._id,
+      "quote",
+      () =>
+        createQuote({
+          placeId: lead.placeId as never,
+          leadId: lead._id as never,
+          ...(lead.contactId ? { contactId: lead.contactId as never } : {}),
+          ...(lead.itemId ? { itemId: lead.itemId as never } : {}),
+          title: title.trim() || `Quote for ${lead.customerName}`,
+          lineItems: lines
+            .filter((line) => line.label.trim().length > 0)
+            .map((line) => ({
+              label: line.label.trim(),
+              qty: line.qty,
+              unitPrice: line.unitPrice,
+            })),
+          ...(discount > 0 ? { discount } : {}),
+          validDays,
+          followUpDays,
+        }),
+      `${lead.customerName} · ${formatCurrency(total)}`
+    );
+    onClose();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Quote builder"
+    >
+      <Card className="max-h-[90vh] w-full max-w-lg overflow-auto p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Build quote</h2>
+            <p className="text-sm text-muted-foreground">
+              {lead.customerName} · {lead.contactChannel}
+            </p>
+          </div>
+          <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close">
+            <X />
+          </Button>
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <Label htmlFor="quote-title">Title</Label>
+          <Input
+            id="quote-title"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <Label>Line items</Label>
+          <div className="space-y-2">
+            {lines.map((line, index) => (
+              <div key={index} className="flex items-center gap-2">
+                <Input
+                  value={line.label}
+                  placeholder="Labor, parts, callout..."
+                  onChange={(event) =>
+                    updateLine(index, { label: event.target.value })
+                  }
+                  className="flex-1"
+                />
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  aria-label="Quantity"
+                  value={line.qty}
+                  min={0}
+                  className="w-16 text-center"
+                  onChange={(event) =>
+                    updateLine(index, { qty: Number(event.target.value) || 0 })
+                  }
+                />
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  aria-label="Unit price"
+                  value={line.unitPrice}
+                  min={0}
+                  className="w-24 text-center"
+                  onChange={(event) =>
+                    updateLine(index, {
+                      unitPrice: Number(event.target.value) || 0,
+                    })
+                  }
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Remove line"
+                  disabled={lines.length <= 1}
+                  onClick={() => removeLine(index)}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={addLine}>
+            <Plus />
+            Add line item
+          </Button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-3">
+          <div className="space-y-2">
+            <Label htmlFor="quote-discount">Discount</Label>
+            <Input
+              id="quote-discount"
+              type="number"
+              inputMode="numeric"
+              value={discount}
+              min={0}
+              onChange={(event) => setDiscount(Number(event.target.value) || 0)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="quote-valid">Valid (days)</Label>
+            <Input
+              id="quote-valid"
+              type="number"
+              inputMode="numeric"
+              value={validDays}
+              min={1}
+              onChange={(event) => setValidDays(Number(event.target.value) || 1)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="quote-followup">Follow-up (days)</Label>
+            <Input
+              id="quote-followup"
+              type="number"
+              inputMode="numeric"
+              value={followUpDays}
+              min={1}
+              onChange={(event) =>
+                setFollowUpDays(Number(event.target.value) || 1)
+              }
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 rounded-lg bg-muted/50 p-3">
+          <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <span>Subtotal</span>
+            <span>{formatCurrency(subtotal)}</span>
+          </div>
+          {discount > 0 ? (
+            <div className="mt-1 flex items-center justify-between text-sm text-muted-foreground">
+              <span>Discount</span>
+              <span>-{formatCurrency(discount)}</span>
+            </div>
+          ) : null}
+          <Separator className="my-2" />
+          <div className="flex items-center justify-between font-semibold">
+            <span>Total</span>
+            <span>{formatCurrency(total)}</span>
+          </div>
+        </div>
+
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={send} disabled={!canSend}>
+            <Send />
+            Send quote
+          </Button>
+        </div>
+        {!convexReady ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Convex is not configured, so this quote cannot be sent.
+          </p>
+        ) : null}
+      </Card>
+    </div>
   );
 }
 
 function PipelinePanel({
   dashboard,
   convexReady,
+  ops,
 }: {
   dashboard: DashboardData;
   convexReady: boolean;
+  ops: OpsActions;
 }) {
   const acceptBooking = useMutation(api.marketplace.acceptBookingRequest);
   const assignJob = useMutation(api.marketplace.assignJob);
@@ -781,10 +1309,16 @@ function PipelinePanel({
   async function onAssign(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!convexReady || !assignable) return;
-    await assignJob({
-      bookingId: assignable._id as never,
-      technicianName: techName,
-    });
+    await ops.runAction(
+      assignable._id,
+      "assign",
+      () =>
+        assignJob({
+          bookingId: assignable._id as never,
+          technicianName: techName,
+        }),
+      `${techName} → ${assignable.customerName}`
+    );
   }
 
   return (
@@ -798,10 +1332,25 @@ function PipelinePanel({
               ? `${nextBooking.customerName} · ${nextBooking.scheduledDate} ${nextBooking.arrivalWindowLabel}`
               : "No requested bookings waiting."
           }
-          disabled={!convexReady || !nextBooking}
+          disabled={
+            !convexReady ||
+            !nextBooking ||
+            (nextBooking ? ops.rowStates[nextBooking._id] === "saving" : false)
+          }
+          feedback={
+            nextBooking ? (
+              <ActionFeedback state={ops.rowStates[nextBooking._id]} />
+            ) : null
+          }
           onClick={() =>
             nextBooking
-              ? acceptBooking({ bookingId: nextBooking._id as never })
+              ? ops.runAction(
+                  nextBooking._id,
+                  "accept",
+                  () =>
+                    acceptBooking({ bookingId: nextBooking._id as never }),
+                  nextBooking.customerName
+                )
               : undefined
           }
         />
@@ -814,14 +1363,24 @@ function PipelinePanel({
               value={techName}
               onChange={(event) => setTechName(event.target.value)}
             />
-            <Button type="submit" disabled={!convexReady || !assignable}>
+            <Button
+              type="submit"
+              disabled={
+                !convexReady ||
+                !assignable ||
+                (assignable ? ops.rowStates[assignable._id] === "saving" : false)
+              }
+            >
               Assign
             </Button>
           </div>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
             {assignable
               ? `${assignable.customerName} · ${assignable.status}`
               : "No confirmed booking to assign."}
+            {assignable ? (
+              <ActionFeedback state={ops.rowStates[assignable._id]} />
+            ) : null}
           </p>
         </form>
 
@@ -832,13 +1391,26 @@ function PipelinePanel({
               ? `${payable.customerName} · ${formatCurrency(payable.priceTotal, payable.currency)}`
               : "Complete a job before collecting payment."
           }
-          disabled={!convexReady || !payable}
+          disabled={
+            !convexReady ||
+            !payable ||
+            (payable ? ops.rowStates[payable._id] === "saving" : false)
+          }
+          feedback={
+            payable ? <ActionFeedback state={ops.rowStates[payable._id]} /> : null
+          }
           onClick={() =>
             payable
-              ? collectPayment({
-                  bookingId: payable._id as never,
-                  method: "promptpay",
-                })
+              ? ops.runAction(
+                  payable._id,
+                  "payment",
+                  () =>
+                    collectPayment({
+                      bookingId: payable._id as never,
+                      method: "promptpay",
+                    }),
+                  `${payable.customerName} · ${formatCurrency(payable.priceTotal, payable.currency)}`
+                )
               : undefined
           }
         />
@@ -917,24 +1489,68 @@ function ActionBlock({
   description,
   disabled,
   onClick,
+  feedback,
 }: {
   title: string;
   description: string;
   disabled: boolean;
   onClick: () => void;
+  feedback?: ReactNode;
 }) {
   return (
     <div className="rounded-lg border border-border p-3">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="font-medium">{title}</p>
           <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+          {feedback ? <div className="mt-2">{feedback}</div> : null}
         </div>
         <Button size="sm" disabled={disabled} onClick={onClick}>
           Run
         </Button>
       </div>
     </div>
+  );
+}
+
+function EventLogPanel({ events }: { events: OpsEvent[] }) {
+  return (
+    <Card className="p-5">
+      <SectionTitle
+        icon={<Activity />}
+        title="Activity log"
+        count={events.length}
+      />
+      <div className="mt-4 space-y-2">
+        {events.length === 0 ? (
+          <EmptyState
+            title="No actions yet this session."
+            action="Qualify a lead, send a quote, accept a booking, assign, collect payment, or resolve a case to see it logged here."
+          />
+        ) : null}
+        {events.map((event) => (
+          <div
+            key={event.id}
+            className="flex items-start justify-between gap-3 rounded-lg border border-border p-2.5"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-medium">{event.label}</p>
+              {event.detail ? (
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {event.detail}
+                </p>
+              ) : null}
+            </div>
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {new Date(event.at).toLocaleTimeString("en-GB", {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }
 
