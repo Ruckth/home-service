@@ -17,19 +17,23 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardList,
+  Clock,
   Database,
   ExternalLink,
   Filter,
   Loader2,
   MessageSquare,
   Plus,
+  QrCode,
   Repeat,
   Send,
   Star,
+  Tag,
   Trash2,
   UserRoundCheck,
   Wrench,
   X,
+  XCircle,
 } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 
@@ -42,6 +46,8 @@ import { Separator } from "@/components/ui/separator";
 import { useConvexReady } from "@/components/marketplace/convex-provider";
 import { api } from "../../../convex/_generated/api";
 import { formatCurrency } from "@/lib/booking";
+import { createPromptPayPayload } from "@/lib/promptpay";
+import { qrToSvg } from "@/lib/qr";
 import {
   makeEventId,
   OPS_ACTION_LABELS,
@@ -132,6 +138,12 @@ type LeadStatus =
   | "review_requested"
   | "lost";
 
+type PricePath =
+  | "fixed_price"
+  | "estimate_range"
+  | "site_assessment_required"
+  | "emergency_callout";
+
 type DashboardLead = {
   _id: string;
   placeId: string;
@@ -143,6 +155,9 @@ type DashboardLead = {
   problem: string;
   preferredTime?: string;
   status: LeadStatus;
+  pricePath?: PricePath;
+  firstResponseAt?: number;
+  lostReason?: string;
   source?: string;
   campaign?: string;
   itemTitle?: string;
@@ -152,6 +167,7 @@ type DashboardLead = {
 
 type DashboardBooking = {
   _id: string;
+  placeId?: string;
   customerName: string;
   scheduledDate: string;
   arrivalWindowLabel: string;
@@ -164,12 +180,21 @@ type DashboardBooking = {
   itemCategory?: string;
 };
 
+type DashboardPlace = {
+  _id: string;
+  name?: string;
+  phone?: string;
+};
+
 type DashboardQuote = {
   _id: string;
   title: string;
   status: string;
   total: number;
   currency: string;
+  token?: string;
+  validUntil?: number;
+  respondedAt?: number;
 };
 
 type DashboardJob = {
@@ -197,7 +222,18 @@ type DashboardReminder = {
   status: string;
 };
 
+type DashboardNotification = {
+  _id: string;
+  type: string;
+  status: string;
+  channel: string;
+  message: string;
+  scheduledAt: number;
+  lastResult?: string;
+};
+
 type DashboardData = {
+  places: DashboardPlace[];
   leads: DashboardLead[];
   bookings: DashboardBooking[];
   quotes: DashboardQuote[];
@@ -206,6 +242,7 @@ type DashboardData = {
   reminders: DashboardReminder[];
   reviews: Array<{ _id: string; status: string; rating?: number }>;
   cases: Array<{ _id: string; summary: string; status: string }>;
+  notifications: DashboardNotification[];
   metrics: {
     leads: number;
     quotes: number;
@@ -222,6 +259,9 @@ type DashboardData = {
     unpaidCompleted?: number;
     openCases?: number;
     dueReminders?: number;
+    queuedNotifications?: number;
+    avgResponseTimeSec?: number;
+    overdueLeads?: number;
     revenue: number;
     avgJobValue: number;
     quoteAcceptanceRate: number;
@@ -240,6 +280,9 @@ type Row = {
 };
 
 const fallback: DashboardData = {
+  places: [
+    { _id: "demo-place-1", name: "Bangkok Home Fix", phone: "089-555-0188" },
+  ],
   leads: [
     {
       _id: "demo-lead-1",
@@ -265,6 +308,8 @@ const fallback: DashboardData = {
       problem: "Kitchen sink leak under cabinet. Needs price range before booking.",
       preferredTime: "Today after 5pm",
       status: "qualified",
+      pricePath: "estimate_range",
+      firstResponseAt: 1783181700000,
       source: "google_ads",
       campaign: "emergency-plumbing",
       itemTitle: "Leak inspection and small plumbing repair",
@@ -275,6 +320,7 @@ const fallback: DashboardData = {
   bookings: [
     {
       _id: "demo-booking-1",
+      placeId: "demo-place-1",
       customerName: "Ploy M.",
       scheduledDate: "2026-07-05",
       arrivalWindowLabel: "Morning 09:00-12:00",
@@ -288,6 +334,7 @@ const fallback: DashboardData = {
     },
     {
       _id: "demo-booking-2",
+      placeId: "demo-place-1",
       customerName: "Anan R.",
       scheduledDate: "2026-07-05",
       arrivalWindowLabel: "Afternoon 13:00-16:00",
@@ -307,6 +354,8 @@ const fallback: DashboardData = {
       status: "sent",
       total: 1200,
       currency: "THB",
+      token: "quote_demo_1",
+      validUntil: 1783789200000,
     },
   ],
   jobs: [
@@ -348,6 +397,34 @@ const fallback: DashboardData = {
       status: "open",
     },
   ],
+  notifications: [
+    {
+      _id: "demo-notification-1",
+      type: "booking_confirmation",
+      status: "sent",
+      channel: "line",
+      message: "Booking confirmed for Anan R. — 2026-07-05 Afternoon 13:00-16:00.",
+      scheduledAt: 1783180800000,
+      lastResult: "simulated delivery (no transport configured)",
+    },
+    {
+      _id: "demo-notification-2",
+      type: "review_request",
+      status: "sent",
+      channel: "line",
+      message: "Thanks Anan R.! How did we do? Leave a quick review.",
+      scheduledAt: 1783188000000,
+      lastResult: "simulated delivery (no transport configured)",
+    },
+    {
+      _id: "demo-notification-3",
+      type: "reminder_24h",
+      status: "queued",
+      channel: "line",
+      message: "Reminder: your service is tomorrow — 2026-07-05 Morning 09:00-12:00.",
+      scheduledAt: 1783094400000,
+    },
+  ],
   metrics: {
     leads: 2,
     quotes: 1,
@@ -364,12 +441,50 @@ const fallback: DashboardData = {
     unpaidCompleted: 0,
     openCases: 1,
     dueReminders: 0,
+    queuedNotifications: 1,
+    avgResponseTimeSec: 900,
+    overdueLeads: 1,
     revenue: 900,
     avgJobValue: 900,
     quoteAcceptanceRate: 0,
     completionRate: 50,
   },
 };
+
+const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
+  booking_confirmation: "Booking confirmation",
+  reminder_24h: "Reminder (24h)",
+  reminder_final: "Final reminder",
+  en_route: "En-route notice",
+  review_request: "Review request",
+  book_again: "Book-again reminder",
+  quote_follow_up: "Quote follow-up",
+};
+
+const PRICE_PATH_LABELS: Record<PricePath, string> = {
+  fixed_price: "Fixed price",
+  estimate_range: "Estimate range",
+  site_assessment_required: "Site assessment",
+  emergency_callout: "Emergency callout",
+};
+
+const PRICE_PATH_OPTIONS: PricePath[] = [
+  "fixed_price",
+  "estimate_range",
+  "site_assessment_required",
+  "emergency_callout",
+];
+
+// Human-friendly first-response duration for the dashboard KPI.
+function formatResponseTime(seconds: number | undefined): string {
+  if (!seconds || seconds <= 0) return "—";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const rem = minutes % 60;
+  return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+}
 
 const funnelStages = [
   "Lead",
@@ -382,13 +497,33 @@ const funnelStages = [
   "Repeat",
 ];
 
+function normalizeDashboard(data?: Partial<DashboardData>): DashboardData {
+  if (!data) return fallback;
+  return {
+    places: data.places ?? fallback.places,
+    leads: data.leads ?? fallback.leads,
+    bookings: data.bookings ?? fallback.bookings,
+    quotes: data.quotes ?? fallback.quotes,
+    jobs: data.jobs ?? fallback.jobs,
+    payments: data.payments ?? fallback.payments,
+    reminders: data.reminders ?? fallback.reminders,
+    reviews: data.reviews ?? fallback.reviews,
+    cases: data.cases ?? fallback.cases,
+    notifications: data.notifications ?? [],
+    metrics: { ...fallback.metrics, ...data.metrics },
+  };
+}
+
 export function AdminDashboard() {
   const convexReady = useConvexReady();
   const data = useQuery(
     api.marketplace.getOpsDashboard,
     convexReady ? {} : "skip"
   );
-  const dashboard = (data as DashboardData | undefined) ?? fallback;
+  // Deployments can briefly serve an older additive dashboard shape while
+  // Convex functions roll forward. Normalize missing collections so one stale
+  // payload cannot crash the entire command center.
+  const dashboard = normalizeDashboard(data as Partial<DashboardData> | undefined);
   const ops = useOpsActions();
   const updateRetentionReminderStatus = useMutation(
     api.marketplace.updateRetentionReminderStatus
@@ -484,10 +619,14 @@ export function AdminDashboard() {
           </div>
           <Card className="p-4">
             <p className="text-sm font-medium">Today&apos;s pressure points</p>
-            <div className="mt-3 grid grid-cols-2 gap-2 text-center text-sm sm:grid-cols-5">
+            <div className="mt-3 grid grid-cols-2 gap-2 text-center text-sm sm:grid-cols-3 lg:grid-cols-6">
               <Pressure
                 label="Open leads"
                 value={dashboard.metrics.openLeads ?? openLeads(dashboard)}
+              />
+              <Pressure
+                label="Overdue"
+                value={dashboard.metrics.overdueLeads ?? overdueLeads(dashboard, now)}
               />
               <Pressure
                 label="Pending quotes"
@@ -579,7 +718,7 @@ export function AdminDashboard() {
 
         <div className="mt-6 grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
           <div id="leads" className="scroll-mt-16">
-            <LeadInbox leads={filteredLeads} convexReady={convexReady} ops={ops} />
+            <LeadInbox leads={filteredLeads} convexReady={convexReady} ops={ops} now={now} />
           </div>
           <div id="dispatch" className="scroll-mt-16">
             <PipelinePanel
@@ -742,6 +881,23 @@ export function AdminDashboard() {
                     <ActionFeedback state={ops.rowStates[item._id]} />
                   </div>
                 ) : undefined,
+            }))}
+          />
+          <StagePanel
+            icon={<Send />}
+            title="Notifications"
+            empty="No queued messages yet."
+            nextAction="Bookings, reminders, en-route notices, review requests, and quote follow-ups queue here and send on the cron sweep."
+            rows={dashboard.notifications.map((notification) => ({
+              id: notification._id,
+              title: NOTIFICATION_TYPE_LABELS[notification.type] ?? notification.type,
+              meta: `${notification.channel} · ${
+                notification.status === "queued"
+                  ? `due ${new Date(notification.scheduledAt).toLocaleString("en-GB")}`
+                  : notification.lastResult || notification.message
+              }`,
+              status: notification.status,
+              priority: notification.status === "failed" ? "high" : "normal",
             }))}
           />
         </CollapsibleStages>
@@ -932,11 +1088,12 @@ function KpiGrid({ dashboard }: { dashboard: DashboardData }) {
   const metrics = [
     ["Revenue", formatCurrency(dashboard.metrics.revenue)],
     ["Avg job", formatCurrency(dashboard.metrics.avgJobValue)],
+    ["Avg response", formatResponseTime(dashboard.metrics.avgResponseTimeSec)],
     ["Quote win", `${dashboard.metrics.quoteAcceptanceRate}%`],
     ["Completion", `${dashboard.metrics.completionRate}%`],
   ];
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
       {metrics.map(([label, value]) => (
         <Card key={label} className="p-4">
           <p className="text-xs text-muted-foreground">{label}</p>
@@ -951,12 +1108,18 @@ function LeadInbox({
   leads,
   convexReady,
   ops,
+  now,
 }: {
   leads: DashboardLead[];
   convexReady: boolean;
   ops: OpsActions;
+  now: number;
 }) {
   const updateLeadStatus = useMutation(api.marketplace.updateLeadStatus);
+  const classifyLeadPricePath = useMutation(
+    api.marketplace.classifyLeadPricePath
+  );
+  const markLeadLost = useMutation(api.marketplace.markLeadLost);
   const [quoteLead, setQuoteLead] = useState<DashboardLead | null>(null);
 
   async function qualify(lead: DashboardLead) {
@@ -966,6 +1129,30 @@ function LeadInbox({
       "qualify",
       () =>
         updateLeadStatus({ leadId: lead._id as never, status: "qualified" }),
+      lead.customerName
+    );
+  }
+
+  async function classify(lead: DashboardLead, pricePath: PricePath) {
+    if (!convexReady) return;
+    await ops.runAction(
+      lead._id,
+      "classify",
+      () =>
+        classifyLeadPricePath({
+          leadId: lead._id as never,
+          pricePath,
+        }),
+      `${lead.customerName} · ${PRICE_PATH_LABELS[pricePath]}`
+    );
+  }
+
+  async function markLost(lead: DashboardLead) {
+    if (!convexReady) return;
+    await ops.runAction(
+      lead._id,
+      "lost",
+      () => markLeadLost({ leadId: lead._id as never }),
       lead.customerName
     );
   }
@@ -1003,7 +1190,19 @@ function LeadInbox({
               {lead.preferredTime ? (
                 <Badge variant="outline">{lead.preferredTime}</Badge>
               ) : null}
+              {lead.pricePath ? (
+                <Badge variant="outline">
+                  <Tag className="size-3" />
+                  {PRICE_PATH_LABELS[lead.pricePath]}
+                </Badge>
+              ) : null}
+              <LeadResponseBadge lead={lead} now={now} />
             </div>
+            {lead.status === "lost" && lead.lostReason ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Lost: {lead.lostReason}
+              </p>
+            ) : null}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -1014,6 +1213,36 @@ function LeadInbox({
                 <UserRoundCheck />
                 Qualify
               </Button>
+              <div className="flex items-center gap-1">
+                <Label
+                  htmlFor={`pricePath-${lead._id}`}
+                  className="sr-only"
+                >
+                  Price path
+                </Label>
+                <select
+                  id={`pricePath-${lead._id}`}
+                  aria-label="Classify price path"
+                  className="h-9 rounded-lg border border-border bg-background px-2 text-sm disabled:opacity-50"
+                  value={lead.pricePath ?? ""}
+                  disabled={
+                    !convexReady || ops.rowStates[lead._id] === "saving"
+                  }
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value) classify(lead, value as PricePath);
+                  }}
+                >
+                  <option value="" disabled>
+                    Classify…
+                  </option>
+                  {PRICE_PATH_OPTIONS.map((path) => (
+                    <option key={path} value={path}>
+                      {PRICE_PATH_LABELS[path]}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <Button
                 size="sm"
                 disabled={!convexReady || ops.rowStates[lead._id] === "saving"}
@@ -1022,6 +1251,20 @@ function LeadInbox({
                 <Send />
                 Build quote
               </Button>
+              {lead.status !== "lost" ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  disabled={
+                    !convexReady || ops.rowStates[lead._id] === "saving"
+                  }
+                  onClick={() => markLost(lead)}
+                >
+                  <XCircle />
+                  Mark lost
+                </Button>
+              ) : null}
               <ActionFeedback state={ops.rowStates[lead._id]} />
             </div>
           </div>
@@ -1037,6 +1280,31 @@ function LeadInbox({
       ) : null}
     </Card>
   );
+}
+
+// Shows how fast the merchant first responded, or how long a new lead has been
+// waiting. Turns red once a still-untouched lead passes the 2h SLA.
+function LeadResponseBadge({ lead, now }: { lead: DashboardLead; now: number }) {
+  const SLA_MS = 2 * 60 * 60 * 1000;
+  if (typeof lead.firstResponseAt === "number") {
+    const seconds = Math.max(0, (lead.firstResponseAt - lead.createdAt) / 1000);
+    return (
+      <Badge variant="outline">
+        <Clock className="size-3" />
+        Responded in {formatResponseTime(seconds)}
+      </Badge>
+    );
+  }
+  if (lead.status === "new") {
+    const overdue = now - lead.createdAt > SLA_MS;
+    return (
+      <Badge variant={overdue ? "destructive" : "secondary"}>
+        <Clock className="size-3" />
+        {overdue ? "Overdue" : "Awaiting response"}
+      </Badge>
+    );
+  }
+  return null;
 }
 
 type QuoteLine = { label: string; qty: number; unitPrice: number };
@@ -1286,6 +1554,9 @@ function PipelinePanel({
   const assignJob = useMutation(api.marketplace.assignJob);
   const collectPayment = useMutation(api.marketplace.collectPayment);
   const [techName, setTechName] = useState("Somchai");
+  const [payingBooking, setPayingBooking] = useState<DashboardBooking | null>(
+    null
+  );
   const paidBookingIds = useMemo(
     () =>
       new Set(
@@ -1399,20 +1670,7 @@ function PipelinePanel({
           feedback={
             payable ? <ActionFeedback state={ops.rowStates[payable._id]} /> : null
           }
-          onClick={() =>
-            payable
-              ? ops.runAction(
-                  payable._id,
-                  "payment",
-                  () =>
-                    collectPayment({
-                      bookingId: payable._id as never,
-                      method: "promptpay",
-                    }),
-                  `${payable.customerName} · ${formatCurrency(payable.priceTotal, payable.currency)}`
-                )
-              : undefined
-          }
+          onClick={() => (payable ? setPayingBooking(payable) : undefined)}
         />
 
         <Separator />
@@ -1425,16 +1683,279 @@ function PipelinePanel({
           rows={dashboard.quotes.map((quote) => ({
             id: quote._id,
             title: quote.title,
-            meta: formatCurrency(quote.total, quote.currency),
+            meta: `${formatCurrency(quote.total, quote.currency)} · ${quoteNextAction(quote)}`,
             status: quote.status,
             priority:
-              quote.status === "sent" || quote.status === "viewed"
+              quote.status === "sent" ||
+              quote.status === "viewed" ||
+              quote.status === "accepted"
                 ? "high"
                 : "normal",
+            action: quote.token ? (
+              <CopyQuoteLink token={quote.token} />
+            ) : undefined,
           }))}
         />
       </div>
+      {payingBooking ? (
+        <PaymentCollector
+          booking={payingBooking}
+          promptPayId={
+            dashboard.places.find(
+              (place) => place._id === payingBooking.placeId
+            )?.phone ?? dashboard.places[0]?.phone
+          }
+          convexReady={convexReady}
+          ops={ops}
+          collectPayment={collectPayment}
+          onClose={() => setPayingBooking(null)}
+        />
+      ) : null}
     </Card>
+  );
+}
+
+function quoteNextAction(quote: DashboardQuote): string {
+  switch (quote.status) {
+    case "draft":
+      return "Finish and send";
+    case "sent":
+      return "Awaiting customer — share link / follow up";
+    case "viewed":
+      return "Customer viewed — follow up";
+    case "accepted":
+      return "Accepted — schedule & confirm in Bookings";
+    case "converted":
+      return "In booking path";
+    case "declined":
+      return "Declined — re-quote or mark lead lost";
+    case "expired":
+      return "Expired — send a fresh quote";
+    default:
+      return "Review";
+  }
+}
+
+type PaymentMethod = "promptpay" | "cash" | "transfer";
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  promptpay: "PromptPay",
+  cash: "Cash",
+  transfer: "Bank transfer",
+};
+
+// Payment collection modal: choose method, edit amount, flag a tax invoice, and
+// show a scannable PromptPay QR (generated on the client) when relevant.
+function PaymentCollector({
+  booking,
+  promptPayId,
+  convexReady,
+  ops,
+  collectPayment,
+  onClose,
+}: {
+  booking: DashboardBooking;
+  promptPayId?: string;
+  convexReady: boolean;
+  ops: OpsActions;
+  collectPayment: (args: {
+    bookingId: never;
+    method: PaymentMethod;
+    amount?: number;
+    taxInvoiceRequested?: boolean;
+  }) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const [method, setMethod] = useState<PaymentMethod>("promptpay");
+  const [amount, setAmount] = useState(booking.priceTotal);
+  const [taxInvoice, setTaxInvoice] = useState(false);
+
+  const saving = ops.rowStates[booking._id] === "saving";
+  const canCollect = convexReady && amount > 0 && !saving;
+  const showQr = method === "promptpay" && !!promptPayId && amount > 0;
+
+  const promptPayPayload = useMemo(
+    () =>
+      showQr && promptPayId
+        ? createPromptPayPayload(promptPayId, amount)
+        : null,
+    [amount, promptPayId, showQr]
+  );
+
+  async function collect() {
+    if (!canCollect) return;
+    await ops.runAction(
+      booking._id,
+      "payment",
+      () =>
+        collectPayment({
+          bookingId: booking._id as never,
+          method,
+          amount,
+          taxInvoiceRequested: taxInvoice,
+        }),
+      `${booking.customerName} · ${PAYMENT_METHOD_LABELS[method]} · ${formatCurrency(amount, booking.currency)}`
+    );
+    onClose();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Collect payment"
+    >
+      <Card className="max-h-[90vh] w-full max-w-md overflow-auto p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Collect payment</h2>
+            <p className="text-sm text-muted-foreground">
+              {booking.customerName} · {booking.itemTitle || "Service"}
+            </p>
+          </div>
+          <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close">
+            <X />
+          </Button>
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <Label>Method</Label>
+          <div className="grid grid-cols-3 gap-2">
+            {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map(
+              (option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={method === option}
+                  onClick={() => setMethod(option)}
+                  className={`rounded-lg border px-3 py-2 text-sm ${
+                    method === option
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border hover:bg-muted"
+                  }`}
+                >
+                  {PAYMENT_METHOD_LABELS[option]}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <Label htmlFor="payment-amount">Amount ({booking.currency})</Label>
+          <Input
+            id="payment-amount"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            value={amount}
+            onChange={(event) => setAmount(Number(event.target.value) || 0)}
+          />
+        </div>
+
+        <label className="mt-4 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 rounded border-border"
+            checked={taxInvoice}
+            onChange={(event) => setTaxInvoice(event.target.checked)}
+          />
+          Customer requests a tax invoice
+        </label>
+
+        {method === "promptpay" ? (
+          <div className="mt-4 rounded-lg border border-border p-4 text-center">
+            <div className="flex items-center justify-center gap-2 text-sm font-medium">
+              <QrCode className="size-4" />
+              PromptPay QR
+            </div>
+            {promptPayPayload ? (
+              <>
+                <div className="mt-3 flex justify-center">
+                  <PromptPayQr payload={promptPayPayload} />
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Scan to pay {formatCurrency(amount, booking.currency)} · ID{" "}
+                  {promptPayId}
+                </p>
+              </>
+            ) : (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Add a PromptPay ID (merchant phone) and amount to show a QR.
+              </p>
+            )}
+          </div>
+        ) : null}
+
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <ActionFeedback state={ops.rowStates[booking._id]} />
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={collect} disabled={!canCollect}>
+            <Banknote />
+            Collect {formatCurrency(amount, booking.currency)}
+          </Button>
+        </div>
+        {!convexReady ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Convex is not configured, so this payment cannot be recorded.
+          </p>
+        ) : null}
+      </Card>
+    </div>
+  );
+}
+
+// Renders a PromptPay EMVCo payload as a scannable QR using the dependency-free
+// encoder in lib/qr. Error-correction level M matches typical PromptPay QRs.
+function PromptPayQr({ payload }: { payload: string }) {
+  const { size, path } = useMemo(() => qrToSvg(payload, "M"), [payload]);
+  const quiet = 4;
+  const dimension = size + quiet * 2;
+  return (
+    <svg
+      viewBox={`${-quiet} ${-quiet} ${dimension} ${dimension}`}
+      className="h-44 w-44"
+      role="img"
+      aria-label="PromptPay payment QR code"
+      shapeRendering="crispEdges"
+    >
+      <rect
+        x={-quiet}
+        y={-quiet}
+        width={dimension}
+        height={dimension}
+        fill="#ffffff"
+      />
+      <path d={path} fill="#000000" />
+    </svg>
+  );
+}
+
+function CopyQuoteLink({ token }: { token: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={async () => {
+        const url =
+          typeof window !== "undefined"
+            ? `${window.location.origin}/quote/${token}`
+            : `/quote/${token}`;
+        try {
+          await navigator.clipboard.writeText(url);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          setCopied(false);
+        }
+      }}
+    >
+      {copied ? "Link copied" : "Copy quote link"}
+    </Button>
   );
 }
 
@@ -1636,6 +2157,18 @@ function Field({
 function openLeads(dashboard: DashboardData) {
   return dashboard.leads.filter((lead) =>
     ["new", "qualified"].includes(lead.status)
+  ).length;
+}
+
+// Fallback overdue calc used only when the query does not supply the metric
+// (e.g. demo mode). Matches the 2h first-response SLA in getOpsDashboard.
+function overdueLeads(dashboard: DashboardData, now: number) {
+  const SLA_MS = 2 * 60 * 60 * 1000;
+  return dashboard.leads.filter(
+    (lead) =>
+      lead.status === "new" &&
+      lead.firstResponseAt === undefined &&
+      now - lead.createdAt > SLA_MS
   ).length;
 }
 

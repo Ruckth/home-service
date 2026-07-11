@@ -7,6 +7,8 @@ export type RowActionState = "idle" | "saving" | "success" | "error";
 
 export const OPS_ACTION_LABELS = {
   qualify: "Lead qualified",
+  classify: "Lead classified",
+  lost: "Lead marked lost",
   quote: "Quote sent",
   accept: "Booking accepted",
   assign: "Technician assigned",

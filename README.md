@@ -11,6 +11,20 @@ UPLOADTHING_TOKEN=
 
 The merchant form accepts AVIF, GIF, JPEG, PNG, and WebP images up to 8 MB.
 
+## Email notifications
+
+Email notifications in the Convex queue are sent through Resend. Configure the
+following environment variables in the Convex deployment before enabling them:
+
+```bash
+RESEND_API_KEY=
+RESEND_FROM_EMAIL="Home Service <notifications@your-verified-domain.com>"
+```
+
+`RESEND_FROM_EMAIL` must use a domain verified in Resend. Queue entries for
+non-email channels remain simulated until their respective transports are
+configured.
+
 ## Getting Started
 
 First, run the development server:
@@ -26,6 +40,9 @@ bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+
+For customer, owner, dispatcher, and technician verification, follow the
+[role test steps](./docs/home-services/operations/role-test-steps.md).
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

@@ -1,11 +1,17 @@
-import { mutation, query, type MutationCtx } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import {
   calculateBookingQuote,
   summarizeBookingInput,
   type BookingInput,
 } from "../src/lib/booking";
+import { nextDeliverableTime } from "./quietHours";
 
 const fallbackCover =
   "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80";
@@ -94,7 +100,7 @@ function addMonths(timestamp: number, months: number) {
   return date.getTime();
 }
 
-async function upsertContact(
+export async function upsertContact(
   ctx: MutationCtx,
   args: {
     name?: string;
@@ -146,6 +152,130 @@ async function upsertContact(
     firstSeenAt: now,
     bookingCount: 0,
   });
+}
+
+type NotificationType = Doc<"notifications">["type"];
+type NotificationChannel = Doc<"notifications">["channel"];
+
+// Insert one durable queued notification row. Delivery is deferred to the
+// Convex cron sweep (processDueNotifications), so this only records intent and
+// never talks to a transport. Callers pass a scheduledAt in the future for
+// reminders/follow-ups or `now` for immediate messages.
+export async function queueNotification(
+  ctx: MutationCtx,
+  args: {
+    placeId: Id<"places">;
+    type: NotificationType;
+    channel: NotificationChannel;
+    message: string;
+    scheduledAt: number;
+    bookingId?: Id<"bookings">;
+    quoteId?: Id<"quotes">;
+    reminderId?: Id<"retentionReminders">;
+    reviewId?: Id<"reviews">;
+    contactId?: Id<"contacts">;
+  }
+) {
+  const now = Date.now();
+  return ctx.db.insert("notifications", {
+    placeId: args.placeId,
+    bookingId: args.bookingId,
+    quoteId: args.quoteId,
+    reminderId: args.reminderId,
+    reviewId: args.reviewId,
+    contactId: args.contactId,
+    type: args.type,
+    channel: args.channel,
+    status: "queued",
+    scheduledAt: args.scheduledAt,
+    message: args.message,
+    attempts: 0,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+// Queue the first customer acknowledgement. Confirmed bookings also queue
+// slot-based reminders; requested bookings wait until the merchant accepts.
+async function queueBookingLifecycleNotifications(
+  ctx: MutationCtx,
+  booking: Doc<"bookings">
+) {
+  const now = Date.now();
+  const when = booking.scheduledDate
+    ? `${booking.scheduledDate} ${booking.arrivalWindowLabel}`.trim()
+    : "your requested time";
+
+  await queueNotification(ctx, {
+    placeId: booking.placeId,
+    bookingId: booking._id,
+    contactId: booking.contactId,
+    type: "booking_confirmation",
+    channel: booking.contactChannel,
+    scheduledAt: now,
+    message:
+      booking.status === "requested"
+        ? `Booking request received for ${booking.customerName} — ${when}. The merchant will confirm the schedule next.`
+        : `Booking confirmed for ${booking.customerName} — ${when}.`,
+  });
+
+  if (booking.status !== "confirmed") return;
+
+  if (typeof booking.reminder24hAt === "number") {
+    await queueNotification(ctx, {
+      placeId: booking.placeId,
+      bookingId: booking._id,
+      contactId: booking.contactId,
+      type: "reminder_24h",
+      channel: booking.contactChannel,
+      scheduledAt: booking.reminder24hAt,
+      message: `Reminder: your service is tomorrow — ${when}.`,
+    });
+  }
+
+  if (typeof booking.reminderFinalAt === "number") {
+    await queueNotification(ctx, {
+      placeId: booking.placeId,
+      bookingId: booking._id,
+      contactId: booking.contactId,
+      type: "reminder_final",
+      channel: booking.contactChannel,
+      scheduledAt: booking.reminderFinalAt,
+      message: `Final reminder: your technician arrives soon — ${when}.`,
+    });
+  }
+}
+
+// Queue the first automated acknowledgement for a freshly created lead and
+// stamp the lead's automation-response time. Honors messaging suppression
+// (contact opt-out) and quiet hours. Returns the queued notification id, or
+// null when suppressed. Shared by the public form and manual/phone intake so
+// both funnels record the first automation response identically.
+export async function queueLeadAcknowledgement(
+  ctx: MutationCtx,
+  lead: Doc<"leads">
+): Promise<Id<"notifications"> | null> {
+  const now = Date.now();
+  if (lead.contactId) {
+    const contact = await ctx.db.get(lead.contactId);
+    if (contact?.optOut) return null;
+  }
+  const notificationId = await queueNotification(ctx, {
+    placeId: lead.placeId,
+    contactId: lead.contactId,
+    type: "lead_acknowledgement",
+    channel: lead.contactChannel,
+    scheduledAt: nextDeliverableTime(now),
+    message: `Thanks ${lead.customerName}! We received your request${
+      lead.answers?.service ? ` for ${lead.answers.service}` : ""
+    } and our team will reach out shortly.`,
+  });
+  // Queueing the acknowledgement IS the first automation response. Stamp it
+  // once so response-time reporting can separate automated vs human touch.
+  if (lead.firstAutomationResponseAt === undefined) {
+    await ctx.db.patch(lead._id, { firstAutomationResponseAt: now });
+  }
+  return notificationId;
 }
 
 export const listPlaces = query({
@@ -338,14 +468,23 @@ export const createLead = mutation({
       contactChannel: args.contactChannel,
     });
 
-    return ctx.db.insert("leads", {
+    const now = Date.now();
+    const leadId = await ctx.db.insert("leads", {
       ...args,
       contactId,
       status: "new",
+      stageChangedAt: now,
       source: args.attribution?.source,
       campaign: args.attribution?.campaign,
-      createdAt: Date.now(),
+      createdAt: now,
     });
+
+    // Queue the first automated acknowledgement (records first automation
+    // response, respects opt-out + quiet hours).
+    const lead = await ctx.db.get(leadId);
+    if (lead) await queueLeadAcknowledgement(ctx, lead);
+
+    return leadId;
   },
 });
 
@@ -485,6 +624,13 @@ export const createBooking = mutation({
       });
     }
 
+    // Queue confirmation + reminder records so the customer message loop is
+    // durable and testable even before a real transport exists.
+    const bookingDoc = await ctx.db.get(bookingId);
+    if (bookingDoc) {
+      await queueBookingLifecycleNotifications(ctx, bookingDoc);
+    }
+
     return { bookingId, leadId, status, bookingModel: model };
   },
 });
@@ -509,7 +655,7 @@ export const getOpsDashboard = query({
     // (true per-merchant scoping), otherwise a bounded global scan. Queries are
     // written per-table so return types stay precise. All reads are capped by
     // DASHBOARD_SCAN_LIMIT so this never does an unbounded full-table collect.
-    const [places, items, leads, bookings, quotes, jobs, payments, reviews, reminders, cases] =
+    const [places, items, leads, bookings, quotes, jobs, payments, reviews, reminders, cases, notifications] =
       await Promise.all([
         placeId
           ? ctx.db.get(placeId).then((place) => (place ? [place] : []))
@@ -541,6 +687,9 @@ export const getOpsDashboard = query({
         placeId
           ? ctx.db.query("customerServiceCases").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
           : ctx.db.query("customerServiceCases").take(DASHBOARD_SCAN_LIMIT),
+        placeId
+          ? ctx.db.query("notifications").withIndex("by_place", (q) => q.eq("placeId", placeId)).take(DASHBOARD_SCAN_LIMIT)
+          : ctx.db.query("notifications").take(DASHBOARD_SCAN_LIMIT),
       ]);
 
     const revenue = payments
@@ -550,6 +699,29 @@ export const getOpsDashboard = query({
     const paid = payments.filter((payment) => payment.status === "paid");
     const paidBookingIds = new Set(paid.map((payment) => payment.bookingId));
     const now = Date.now();
+    // First-response SLA: leads still untouched after this long are "overdue".
+    const RESPONSE_SLA_MS = 2 * 60 * 60 * 1000;
+    const respondedLeads = leads.filter(
+      (lead) => typeof lead.firstResponseAt === "number"
+    );
+    const avgResponseTimeSec =
+      respondedLeads.length > 0
+        ? Math.round(
+            respondedLeads.reduce(
+              (sum, lead) =>
+                sum + Math.max(0, (lead.firstResponseAt as number) - lead.createdAt),
+              0
+            ) /
+              respondedLeads.length /
+              1000
+          )
+        : 0;
+    const overdueLeads = leads.filter(
+      (lead) =>
+        lead.status === "new" &&
+        lead.firstResponseAt === undefined &&
+        now - lead.createdAt > RESPONSE_SLA_MS
+    ).length;
     const itemById = new Map(items.map((item) => [item._id, item]));
     const enrichedLeads = leads.map((lead) => {
       const item = lead.itemId ? itemById.get(lead.itemId) : undefined;
@@ -560,7 +732,7 @@ export const getOpsDashboard = query({
       };
     });
     const enrichedBookings = bookings.map((booking) => {
-      const item = itemById.get(booking.itemId);
+      const item = booking.itemId ? itemById.get(booking.itemId) : undefined;
       return {
         ...booking,
         itemTitle: item?.title,
@@ -580,6 +752,9 @@ export const getOpsDashboard = query({
       reviews: reviews.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
       reminders: reminders.sort((a, b) => a.dueAt - b.dueAt).slice(0, DASHBOARD_LIST_LIMIT),
       cases: cases.sort((a, b) => b.createdAt - a.createdAt).slice(0, DASHBOARD_LIST_LIMIT),
+      notifications: notifications
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, DASHBOARD_LIST_LIMIT),
       metrics: {
         leads: leads.length,
         quotes: quotes.length,
@@ -610,6 +785,11 @@ export const getOpsDashboard = query({
         dueReminders: reminders.filter(
           (reminder) => reminder.status === "scheduled" && reminder.dueAt <= now
         ).length,
+        queuedNotifications: notifications.filter(
+          (notification) => notification.status === "queued"
+        ).length,
+        avgResponseTimeSec,
+        overdueLeads,
         revenue,
         avgJobValue: paid.length > 0 ? Math.round(revenue / paid.length) : 0,
         quoteAcceptanceRate:
@@ -629,6 +809,24 @@ export const getOpsDashboard = query({
   },
 });
 
+// -----------------------------------------------------------------------------
+// LEGACY unauthenticated admin mutations (Task 02/03/04 pre-auth).
+//
+// These predate the authorized layer and are still wired to the current demo
+// admin/tech UI, which has NO auth provider configured yet. They are retained
+// so the demo keeps working, but each now has an AUTHORIZED replacement that
+// enforces workspace membership + capabilities + audit history. Migrating the
+// UI to the authorized calls is blocked ONLY on wiring an identity provider
+// (see docs/home-services/operations/hardening-and-launch-runbook.md):
+//   updateLeadStatus        -> leadsCrm.transitionLeadStatus
+//   classifyLeadPricePath   -> leadsCrm.classifyLeadPricePath
+//   markLeadLost            -> leadsCrm.markLeadLost
+//   assignJob               -> scheduling.assignTechnician (double-booking safe)
+//   updateJobStatus         -> fieldService.transitionJob / completeJob (gated)
+//   collectPayment          -> fieldService.recordManualPayment (+ issueInvoice)
+//   createQuote             -> fieldService.createQuoteVersion (versioned)
+// Do NOT add new callers of the functions below.
+// -----------------------------------------------------------------------------
 export const updateLeadStatus = mutation({
   args: {
     leadId: v.id("leads"),
@@ -643,7 +841,56 @@ export const updateLeadStatus = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.leadId, { status: args.status });
+    const lead = await ctx.db.get(args.leadId);
+    if (!lead) throw new Error("Lead not found.");
+    // Any status change other than staying "new" is a merchant response, so
+    // stamp the first-response time once for response-time reporting.
+    const patch: Partial<Doc<"leads">> = { status: args.status };
+    if (args.status !== "new" && lead.firstResponseAt === undefined) {
+      patch.firstResponseAt = Date.now();
+    }
+    await ctx.db.patch(args.leadId, patch);
+    return args.leadId;
+  },
+});
+
+// Operator classifies how a lead should be priced/handled. Recording this is a
+// first merchant action, so it also stamps the response time.
+export const classifyLeadPricePath = mutation({
+  args: {
+    leadId: v.id("leads"),
+    pricePath: pricePathArg,
+  },
+  handler: async (ctx, args) => {
+    const lead = await ctx.db.get(args.leadId);
+    if (!lead) throw new Error("Lead not found.");
+    const patch: Partial<Doc<"leads">> = { pricePath: args.pricePath };
+    if (lead.firstResponseAt === undefined) {
+      patch.firstResponseAt = Date.now();
+    }
+    await ctx.db.patch(args.leadId, patch);
+    return args.leadId;
+  },
+});
+
+// Explicit lost action so a dead lead leaves the open funnel while staying
+// visible for reporting. Also counts as a first response.
+export const markLeadLost = mutation({
+  args: {
+    leadId: v.id("leads"),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const lead = await ctx.db.get(args.leadId);
+    if (!lead) throw new Error("Lead not found.");
+    const patch: Partial<Doc<"leads">> = { status: "lost" };
+    if (args.reason && args.reason.trim().length > 0) {
+      patch.lostReason = args.reason.trim();
+    }
+    if (lead.firstResponseAt === undefined) {
+      patch.firstResponseAt = Date.now();
+    }
+    await ctx.db.patch(args.leadId, patch);
     return args.leadId;
   },
 });
@@ -702,13 +949,36 @@ export const createQuote = mutation({
       status: "sent",
       validUntil: now + validDays * day,
       followUpAt: now + followUpDays * day,
+      token: makeToken("quote"),
+      version: 1,
       createdAt: now,
       updatedAt: now,
     });
 
     if (args.leadId) {
-      await ctx.db.patch(args.leadId, { status: "quoted" });
+      const lead = await ctx.db.get(args.leadId);
+      await ctx.db.patch(args.leadId, {
+        status: "quoted",
+        // Sending a quote is a merchant response; stamp it once.
+        ...(lead && lead.firstResponseAt === undefined
+          ? { firstResponseAt: now }
+          : {}),
+      });
     }
+
+    // Queue a follow-up nudge for when the quote goes stale. The cron sweep
+    // sends it once followUpAt passes (unless the quote is already resolved).
+    const lead = args.leadId ? await ctx.db.get(args.leadId) : null;
+    await queueNotification(ctx, {
+      placeId: args.placeId,
+      quoteId,
+      contactId: args.contactId ?? lead?.contactId,
+      type: "quote_follow_up",
+      channel: lead?.contactChannel ?? "form",
+      scheduledAt: now + followUpDays * day,
+      message: `Follow up on quote "${args.title}" (THB ${total}).`,
+    });
+
     return quoteId;
   },
 });
@@ -735,6 +1005,263 @@ export const updateQuoteStatus = mutation({
   },
 });
 
+export const getQuoteByToken = query({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const quote = await ctx.db
+      .query("quotes")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+    if (!quote) return null;
+
+    const [place, item] = await Promise.all([
+      ctx.db.get(quote.placeId),
+      quote.itemId ? ctx.db.get(quote.itemId) : null,
+    ]);
+
+    // Surface any booking already created from this quote so a returning
+    // customer sees the accepted state instead of a second accept prompt.
+    const booking = await ctx.db
+      .query("bookings")
+      .withIndex("by_quote", (q) => q.eq("quoteId", quote._id))
+      .first();
+
+    const isExpired =
+      quote.status !== "accepted" &&
+      quote.status !== "converted" &&
+      typeof quote.validUntil === "number" &&
+      quote.validUntil < Date.now();
+
+    return {
+      quote,
+      isExpired,
+      place: place
+        ? {
+            name: place.name,
+            slug: place.slug,
+            area: place.area,
+            city: place.city,
+            phone: place.phone,
+            lineUrl: place.lineUrl,
+            warrantyLabel: place.warrantyLabel,
+          }
+        : null,
+      item: item ? { title: item.title, category: item.category } : null,
+      booking: booking
+        ? {
+            _id: booking._id,
+            status: booking.status,
+            scheduledDate: booking.scheduledDate,
+            arrivalWindowLabel: booking.arrivalWindowLabel,
+          }
+        : null,
+    };
+  },
+});
+
+export const markQuoteViewed = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const quote = await ctx.db
+      .query("quotes")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+    if (!quote) return null;
+    // Only advance a freshly sent quote to "viewed"; never overwrite a
+    // customer decision (accepted/declined) or an admin state.
+    if (quote.status === "sent") {
+      await ctx.db.patch(quote._id, {
+        status: "viewed",
+        viewedAt: quote.viewedAt ?? Date.now(),
+        updatedAt: Date.now(),
+      });
+    }
+    return quote._id;
+  },
+});
+
+export const acceptQuoteByToken = mutation({
+  args: {
+    token: v.string(),
+    // Optional approval evidence captured on the customer approval screen.
+    approverName: v.optional(v.string()),
+    approverContact: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const quote = await ctx.db
+      .query("quotes")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+    if (!quote) throw new Error("Quote not found.");
+
+    // A superseded quote must not be accepted — the customer has to approve the
+    // current version instead. This enforces "renewed approval" after edits.
+    if (quote.supersededByQuoteId) {
+      throw new Error("A newer version of this quote was issued. Please review the latest version.");
+    }
+
+    // Record approval evidence tied to THIS exact version (never overwritten).
+    const approvalEvidence = {
+      decision: "accepted" as const,
+      decidedAt: Date.now(),
+      approverName: args.approverName?.trim(),
+      approverContact: args.approverContact?.trim(),
+      userAgent: args.userAgent,
+      note: args.note?.trim(),
+      version: quote.version ?? 1,
+    };
+    // Idempotent: if this quote already produced a booking, return it instead
+    // of creating a duplicate. Preserves the existing booking path.
+    const existingBooking = await ctx.db
+      .query("bookings")
+      .withIndex("by_quote", (q) => q.eq("quoteId", quote._id))
+      .first();
+    if (existingBooking) {
+      if (quote.status === "sent" || quote.status === "viewed") {
+        await ctx.db.patch(quote._id, {
+          status: "accepted",
+          respondedAt: quote.respondedAt ?? Date.now(),
+          approval: quote.approval ?? approvalEvidence,
+          updatedAt: Date.now(),
+        });
+      }
+      return { bookingId: existingBooking._id, status: "accepted" as const };
+    }
+
+    if (quote.status === "declined") {
+      throw new Error("This quote was already declined.");
+    }
+    const now = Date.now();
+    if (
+      typeof quote.validUntil === "number" &&
+      quote.validUntil < now &&
+      quote.status !== "accepted" &&
+      quote.status !== "converted"
+    ) {
+      if (quote.status !== "expired") {
+        await ctx.db.patch(quote._id, { status: "expired", updatedAt: now });
+      }
+      throw new Error("This quote has expired. Please ask for a new one.");
+    }
+
+    // Resolve lead / contact so the booking preserves attribution and contact.
+    const lead = quote.leadId ? await ctx.db.get(quote.leadId) : null;
+    const contactId = quote.contactId ?? lead?.contactId;
+    const contact = contactId ? await ctx.db.get(contactId) : null;
+    const item = quote.itemId ? await ctx.db.get(quote.itemId) : null;
+
+    const customerName =
+      lead?.customerName ?? contact?.name ?? "Quote customer";
+    const customerContact =
+      lead?.customerContact ??
+      contact?.phone ??
+      contact?.email ??
+      contact?.lineUserId ??
+      "";
+    const contactChannelValue =
+      lead?.contactChannel ?? contact?.primaryChannel ?? "form";
+    const attribution = lead?.attribution;
+
+    const bookingId = await ctx.db.insert("bookings", {
+      placeId: quote.placeId,
+      itemId: quote.itemId ?? undefined,
+      leadId: quote.leadId,
+      contactId: contactId ?? undefined,
+      quoteId: quote._id,
+      customerName,
+      customerContact,
+      contactChannel: contactChannelValue,
+      scheduledDate: "",
+      arrivalWindowStart: "",
+      arrivalWindowEnd: "",
+      arrivalWindowLabel: "To be scheduled",
+      durationMinutes: item?.booking?.durationMinutes ?? 60,
+      priceTotal: quote.total,
+      currency: quote.currency,
+      // Quote-accepted work still needs the merchant to confirm a slot, so it
+      // enters the request path.
+      bookingModel: "request",
+      status: "requested",
+      recurrence: "one_off",
+      inputSummary: `Accepted quote: ${quote.title} (${quote.currency} ${quote.total})`,
+      attribution,
+      rescheduleToken: makeToken("reschedule"),
+      reminderStatus: "scheduled",
+      createdAt: now,
+    });
+
+    const bookingDoc = await ctx.db.get(bookingId);
+    if (bookingDoc) {
+      await queueBookingLifecycleNotifications(ctx, bookingDoc);
+    }
+
+    await ctx.db.patch(quote._id, {
+      status: "accepted",
+      respondedAt: now,
+      approval: quote.approval ?? approvalEvidence,
+      updatedAt: now,
+    });
+
+    // Keep the lead in the funnel and reflect that it moved into the booking
+    // path without dropping contact/attribution.
+    if (quote.leadId) {
+      await ctx.db.patch(quote.leadId, { status: "booked" });
+    }
+
+    if (contactId && contact) {
+      await ctx.db.patch(contactId, {
+        bookingCount: contact.bookingCount + 1,
+        lastBookingAt: now,
+      });
+    }
+
+    return { bookingId, status: "accepted" as const };
+  },
+});
+
+export const declineQuoteByToken = mutation({
+  args: {
+    token: v.string(),
+    approverName: v.optional(v.string()),
+    approverContact: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const quote = await ctx.db
+      .query("quotes")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+    if (!quote) throw new Error("Quote not found.");
+    if (quote.supersededByQuoteId) {
+      throw new Error("A newer version of this quote was issued. Please review the latest version.");
+    }
+    if (quote.status === "accepted" || quote.status === "converted") {
+      throw new Error("This quote was already accepted.");
+    }
+    // Update quote status but leave the lead untouched so it stays visible to
+    // admin for a follow-up or re-quote.
+    await ctx.db.patch(quote._id, {
+      status: "declined",
+      respondedAt: Date.now(),
+      approval:
+        quote.approval ?? {
+          decision: "declined" as const,
+          decidedAt: Date.now(),
+          approverName: args.approverName?.trim(),
+          approverContact: args.approverContact?.trim(),
+          userAgent: args.userAgent,
+          note: args.note?.trim(),
+          version: quote.version ?? 1,
+        },
+      updatedAt: Date.now(),
+    });
+    return { status: "declined" as const };
+  },
+});
+
 export const acceptBookingRequest = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
@@ -748,6 +1275,12 @@ export const acceptBookingRequest = mutation({
       await ctx.db.patch(booking.quoteId, {
         status: "converted",
         updatedAt: Date.now(),
+      });
+    }
+    if (booking.status !== "confirmed") {
+      await queueBookingLifecycleNotifications(ctx, {
+        ...booking,
+        status: "confirmed",
       });
     }
     return args.bookingId;
@@ -787,7 +1320,7 @@ export const assignJob = mutation({
       throw new Error("Technician already has a job in this arrival window.");
     }
 
-    const item = await ctx.db.get(booking.itemId);
+    const item = booking.itemId ? await ctx.db.get(booking.itemId) : null;
     const jobId = await ctx.db.insert("jobs", {
       placeId: booking.placeId,
       bookingId: args.bookingId,
@@ -918,6 +1451,30 @@ export const updateJobStatus = mutation({
       await ctx.db.patch(job.bookingId, { status: "completed" });
     }
     await ctx.db.patch(args.jobId, patch);
+
+    // Queue the en-route notice once, only on the transition into on_the_way
+    // (same-status photo updates must not re-queue it).
+    if (args.status === "on_the_way" && job.status !== "on_the_way") {
+      const booking = await ctx.db.get(job.bookingId);
+      if (booking) {
+        const eta =
+          typeof job.etaMinutes === "number"
+            ? ` (about ${job.etaMinutes} min away)`
+            : "";
+        await queueNotification(ctx, {
+          placeId: booking.placeId,
+          bookingId: booking._id,
+          contactId: booking.contactId,
+          type: "en_route",
+          channel: booking.contactChannel,
+          scheduledAt: Date.now(),
+          message: `Your technician ${
+            job.technicianName ?? "team"
+          } is on the way${eta}.`,
+        });
+      }
+    }
+
     return args.jobId;
   },
 });
@@ -987,7 +1544,7 @@ async function ensurePostPaymentRecords(
     .first();
 
   if (!existingReview) {
-    await ctx.db.insert("reviews", {
+    const reviewId = await ctx.db.insert("reviews", {
       placeId: booking.placeId,
       bookingId: booking._id,
       jobId,
@@ -997,6 +1554,19 @@ async function ensurePostPaymentRecords(
       status: "requested",
       createdAt: now,
     });
+
+    // Guarded by the !existingReview check above, so the review-request
+    // message is queued at most once per booking.
+    await queueNotification(ctx, {
+      placeId: booking.placeId,
+      bookingId: booking._id,
+      reviewId,
+      contactId: booking.contactId,
+      type: "review_request",
+      channel: booking.contactChannel,
+      scheduledAt: now,
+      message: `Thanks ${booking.customerName}! How did we do? Leave a quick review.`,
+    });
   }
 
   const existingRetention = await ctx.db
@@ -1005,7 +1575,7 @@ async function ensurePostPaymentRecords(
     .first();
   if (existingRetention) return;
 
-  const item = await ctx.db.get(booking.itemId);
+  const item = booking.itemId ? await ctx.db.get(booking.itemId) : null;
   const interval =
     item?.booking?.serviceIntervalMonths ??
     (booking.recurrence === "weekly"
@@ -1018,17 +1588,32 @@ async function ensurePostPaymentRecords(
             ? 6
             : 12);
 
-  await ctx.db.insert("retentionReminders", {
+  const dueAt = addMonths(now, interval);
+  const serviceLabel = item?.title ?? booking.inputSummary;
+  const reminderId = await ctx.db.insert("retentionReminders", {
     placeId: booking.placeId,
     contactId: booking.contactId,
     bookingId: booking._id,
     itemId: booking.itemId,
-    serviceLabel: item?.title ?? booking.inputSummary,
-    dueAt: addMonths(now, interval),
+    serviceLabel,
+    dueAt,
     channel: booking.contactChannel,
     status: "scheduled",
     bookAgainToken: makeToken("again"),
     createdAt: now,
+  });
+
+  // Book-again reminder is queued for when the service cycle comes due. Guarded
+  // by the existingRetention check above so it is queued at most once.
+  await queueNotification(ctx, {
+    placeId: booking.placeId,
+    bookingId: booking._id,
+    reminderId,
+    contactId: booking.contactId,
+    type: "book_again",
+    channel: booking.contactChannel,
+    scheduledAt: dueAt,
+    message: `Time for your next ${serviceLabel}? Book again in one tap.`,
   });
 }
 
@@ -1143,7 +1728,75 @@ export const getJobDetail = query({
     if (!job) return null;
     const booking = await ctx.db.get(job.bookingId);
     const place = booking ? await ctx.db.get(booking.placeId) : null;
-    const item = booking ? await ctx.db.get(booking.itemId) : null;
+    const item =
+      booking && booking.itemId ? await ctx.db.get(booking.itemId) : null;
     return { job, booking, place, item };
+  },
+});
+
+// Batch size for one sweep. Bounded so the mutation stays well under Convex
+// limits even if a backlog builds up; the cron simply catches up next tick.
+const NOTIFICATION_SWEEP_LIMIT = 50;
+
+// Decide the outcome of a simulated delivery. Real transport (e.g. LINE) would
+// replace this body; until then every send is a no-op that still records a
+// realistic status. Messages tied to a cancelled/no-show booking or a quote
+// that has already been resolved are skipped rather than "sent" so operators
+// can see the queue reacting to state.
+function simulateDelivery(
+  notification: Doc<"notifications">,
+  booking: Doc<"bookings"> | null,
+  quote: Doc<"quotes"> | null
+): { status: "sent" | "skipped"; detail: string } {
+  if (booking && (booking.status === "cancelled" || booking.status === "no_show")) {
+    return { status: "skipped", detail: `booking ${booking.status}` };
+  }
+  if (
+    notification.type === "quote_follow_up" &&
+    quote &&
+    ["accepted", "declined", "converted", "expired"].includes(quote.status)
+  ) {
+    return { status: "skipped", detail: `quote ${quote.status}` };
+  }
+  return { status: "sent", detail: "simulated delivery (no transport configured)" };
+}
+
+// Cron entry point. Processes queued notifications whose scheduledAt has
+// passed, marking each sent/skipped with a simulated (no-op) transport. Safe to
+// run repeatedly: only "queued" rows are touched, and each is stamped
+// processed so it is never picked up twice.
+export const processDueNotifications = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const due = await ctx.db
+      .query("notifications")
+      .withIndex("by_due", (q) =>
+        q.eq("status", "queued").lte("scheduledAt", now)
+      )
+      .take(NOTIFICATION_SWEEP_LIMIT);
+
+    let sent = 0;
+    let skipped = 0;
+    for (const notification of due) {
+      const booking = notification.bookingId
+        ? await ctx.db.get(notification.bookingId)
+        : null;
+      const quote = notification.quoteId
+        ? await ctx.db.get(notification.quoteId)
+        : null;
+      const result = simulateDelivery(notification, booking, quote);
+      await ctx.db.patch(notification._id, {
+        status: result.status,
+        attempts: notification.attempts + 1,
+        lastResult: result.detail,
+        processedAt: now,
+        updatedAt: now,
+      });
+      if (result.status === "sent") sent++;
+      else skipped++;
+    }
+
+    return { processed: due.length, sent, skipped };
   },
 });

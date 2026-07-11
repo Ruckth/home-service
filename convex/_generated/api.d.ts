@@ -8,8 +8,20 @@
  * @module
  */
 
+import type * as audit from "../audit.js";
+import type * as crons from "../crons.js";
+import type * as fieldService from "../fieldService.js";
+import type * as leadsCrm from "../leadsCrm.js";
 import type * as marketplace from "../marketplace.js";
+import type * as notificationQueue from "../notificationQueue.js";
+import type * as notifications from "../notifications.js";
+import type * as permissions from "../permissions.js";
+import type * as quietHours from "../quietHours.js";
+import type * as reporting from "../reporting.js";
+import type * as retention from "../retention.js";
+import type * as scheduling from "../scheduling.js";
 import type * as seed from "../seed.js";
+import type * as workspace from "../workspace.js";
 
 import type {
   ApiFromModules,
@@ -18,8 +30,20 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  audit: typeof audit;
+  crons: typeof crons;
+  fieldService: typeof fieldService;
+  leadsCrm: typeof leadsCrm;
   marketplace: typeof marketplace;
+  notificationQueue: typeof notificationQueue;
+  notifications: typeof notifications;
+  permissions: typeof permissions;
+  quietHours: typeof quietHours;
+  reporting: typeof reporting;
+  retention: typeof retention;
+  scheduling: typeof scheduling;
   seed: typeof seed;
+  workspace: typeof workspace;
 }>;
 
 /**

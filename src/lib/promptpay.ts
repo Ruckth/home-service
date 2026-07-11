@@ -23,6 +23,7 @@ function normalizePromptPayId(promptPayId: string) {
 export function createPromptPayPayload(promptPayId: string, amount: number) {
   const merchantAccount = field("00", "A000000677010111") + field("01", normalizePromptPayId(promptPayId));
   const amountText = amount.toFixed(2);
+  const crcPlaceholder = "6304";
   const withoutCrc = [
     field("00", "01"),
     field("01", "12"),
@@ -30,7 +31,7 @@ export function createPromptPayPayload(promptPayId: string, amount: number) {
     field("53", "764"),
     field("54", amountText),
     field("58", "TH"),
-    field("63", ""),
+    crcPlaceholder,
   ].join("");
   return `${withoutCrc}${crc16(withoutCrc)}`;
 }

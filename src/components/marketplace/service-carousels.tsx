@@ -19,6 +19,7 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
   const [api, setApi] = useState<CarouselApi>();
   const [current, setCurrent] = useState(0);
   const [count, setCount] = useState(0);
+  const placesKey = places.map((place) => place.slug).join("|");
 
   useEffect(() => {
     if (!api) return;
@@ -37,6 +38,11 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
       api.off("reInit", updateCarouselState);
     };
   }, [api]);
+
+  useEffect(() => {
+    if (!api) return;
+    api.scrollTo(0);
+  }, [api, placesKey]);
 
   return (
     <div className="w-full">

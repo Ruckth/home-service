@@ -75,6 +75,17 @@ test.describe("customer routes", () => {
     await expectNoErrorOverlay(page);
     expect(errors, errors.join("\n")).toHaveLength(0);
   });
+
+  test("quote token page renders", async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto("/quote/demo-token");
+    await expect(page.locator("main")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /your quote/i })
+    ).toBeVisible();
+    await expectNoErrorOverlay(page);
+    expect(errors, errors.join("\n")).toHaveLength(0);
+  });
 });
 
 test.describe("merchant routes", () => {
@@ -100,6 +111,9 @@ test.describe("merchant routes", () => {
     await expect(
       page.getByRole("heading", { name: /activity log/i })
     ).toBeVisible();
+    // Funnel-integrity KPIs: average response time and overdue leads.
+    await expect(page.getByText(/avg response/i).first()).toBeVisible();
+    await expect(page.getByText(/overdue/i).first()).toBeVisible();
     await expect(
       page.getByRole("button", { name: /seed demo workflow|re-seed demo workflow/i })
     ).toBeVisible();

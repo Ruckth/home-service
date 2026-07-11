@@ -51,6 +51,35 @@ const attribution = v.object({
   capturedAt: v.optional(v.number()),
 });
 
+// Roles a user can hold inside a workspace (a `place`). `owner` administers the
+// workspace and members; `dispatcher` runs the lead/sales desk; `technician` is
+// read-mostly field staff. Enforcement lives in convex/permissions.ts.
+const workspaceRole = v.union(
+  v.literal("owner"),
+  v.literal("dispatcher"),
+  v.literal("technician")
+);
+
+const membershipStatus = v.union(
+  v.literal("active"),
+  v.literal("invited"),
+  v.literal("revoked")
+);
+
+// Structured lost reasons so the funnel can report *why* leads die instead of
+// only counting them. `other` carries a free-text note.
+const lostReasonCode = v.union(
+  v.literal("price_too_high"),
+  v.literal("went_with_competitor"),
+  v.literal("out_of_area"),
+  v.literal("no_response"),
+  v.literal("scheduling_conflict"),
+  v.literal("duplicate"),
+  v.literal("spam"),
+  v.literal("not_serviced"),
+  v.literal("other")
+);
+
 const intakeAnswers = v.object({
   service: v.optional(v.string()),
   units: v.optional(v.number()),
@@ -183,6 +212,35 @@ export default defineSchema({
       v.literal("review_requested"),
       v.literal("lost")
     ),
+    // Operator-set pricing classification so the funnel shows how each lead
+    // should be handled (fixed price vs estimate vs site visit vs emergency).
+    pricePath: v.optional(pricePath),
+    // When the merchant first acted on the lead (qualify, classify, quote, or
+    // mark lost). Lets the dashboard measure response time and flag leads that
+    // have gone too long without a first touch.
+    firstResponseAt: v.optional(v.number()),
+    // Optional context when a lead is marked lost. `lostReason` remains the
+    // human note; `lostReasonCode` is the structured category for reporting.
+    lostReason: v.optional(v.string()),
+    lostReasonCode: v.optional(lostReasonCode),
+    // Separate the first *automated* acknowledgement (queued reply) from the
+    // first *human* touch (firstResponseAt) so the funnel can report both.
+    firstAutomationResponseAt: v.optional(v.number()),
+    // Dispatcher who owns the lead, plus the next committed action.
+    assignedToUserId: v.optional(v.id("users")),
+    nextActionAt: v.optional(v.number()),
+    nextActionNote: v.optional(v.string()),
+    // Free-form CRM tags for saved-view style filtering.
+    tags: v.optional(v.array(v.string())),
+    // When the lead last changed stage (for SLA / stuck-lead reporting).
+    stageChangedAt: v.optional(v.number()),
+    // Set when a previously-lost/closed lead is reopened.
+    reopenedAt: v.optional(v.number()),
+    // Idempotency key for public/manual submissions so retries do not create
+    // duplicate leads. Scoped per place via the by_idempotency index.
+    idempotencyKey: v.optional(v.string()),
+    // Soft duplicate hint recorded at creation time (matched by contact).
+    duplicateOfLeadId: v.optional(v.id("leads")),
     answers: v.optional(intakeAnswers),
     attribution: v.optional(attribution),
     source: v.optional(v.string()),
@@ -192,10 +250,14 @@ export default defineSchema({
     .index("by_place", ["placeId"])
     .index("by_status", ["status"])
     .index("by_contact", ["contactId"])
-    .index("by_source", ["source"]),
+    .index("by_source", ["source"])
+    .index("by_assignee", ["assignedToUserId"])
+    .index("by_idempotency", ["placeId", "idempotencyKey"]),
   bookings: defineTable({
     placeId: v.id("places"),
-    itemId: v.id("items"),
+    // Optional so an accepted quote (which may be a quote-only listing without
+    // a bookable item) can still convert into a booking linked by quoteId.
+    itemId: v.optional(v.id("items")),
     leadId: v.optional(v.id("leads")),
     contactId: v.optional(v.id("contacts")),
     quoteId: v.optional(v.id("quotes")),
@@ -251,6 +313,10 @@ export default defineSchema({
     bookingCount: v.number(),
     lastBookingAt: v.optional(v.number()),
     notes: v.optional(v.string()),
+    // Messaging suppression. When true the contact has opted out and no
+    // automated acknowledgements/reminders are queued to them.
+    optOut: v.optional(v.boolean()),
+    optOutAt: v.optional(v.number()),
   })
     .index("by_phone", ["phone"])
     .index("by_line_user", ["lineUserId"])
@@ -307,14 +373,52 @@ export default defineSchema({
     ),
     validUntil: v.optional(v.number()),
     followUpAt: v.optional(v.number()),
+    // Tokenized customer link so a quote can be opened, accepted, or declined
+    // without an account.
+    token: v.optional(v.string()),
+    viewedAt: v.optional(v.number()),
+    respondedAt: v.optional(v.number()),
+    // --- Versioning (Task 04) -------------------------------------------
+    // Monotonic version within a quote chain. v1 is the original; each edit
+    // creates a new row that supersedes the prior one so the *approved*
+    // version is always unambiguous and old approvals cannot apply to changed
+    // scope.
+    version: v.optional(v.number()),
+    // Links within a supersede chain. `supersedesQuoteId` points at the row
+    // this version replaced; `supersededByQuoteId` is set on the old row when a
+    // newer version is issued (old row also moves to status "expired").
+    supersedesQuoteId: v.optional(v.id("quotes")),
+    supersededByQuoteId: v.optional(v.id("quotes")),
+    supersededAt: v.optional(v.number()),
+    // --- Approval evidence (Task 04) ------------------------------------
+    // Defensible record of who approved/declined this exact version and how.
+    // Captured on the token accept/decline flow. Never overwritten once set.
+    approval: v.optional(
+      v.object({
+        decision: v.union(v.literal("accepted"), v.literal("declined")),
+        decidedAt: v.number(),
+        // Free-text identity the customer confirmed with (name/phone typed on
+        // the approval screen) plus best-effort client evidence.
+        approverName: v.optional(v.string()),
+        approverContact: v.optional(v.string()),
+        userAgent: v.optional(v.string()),
+        note: v.optional(v.string()),
+        // The version number this evidence attaches to (defensive copy).
+        version: v.number(),
+      })
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_place", ["placeId"])
     .index("by_lead", ["leadId"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_token", ["token"]),
   technicians: defineTable({
     placeId: v.id("places"),
+    // Optional identity link used to scope technician-role users to only their
+    // own assigned jobs. Office-only technician records may remain unlinked.
+    userId: v.optional(v.id("users")),
     name: v.string(),
     phone: v.optional(v.string()),
     skills: v.array(v.string()),
@@ -322,6 +426,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_place", ["placeId"])
+    .index("by_user", ["userId"])
     .index("by_active", ["isActive"]),
   jobs: defineTable({
     placeId: v.id("places"),
@@ -339,9 +444,24 @@ export default defineSchema({
       v.literal("cancelled")
     ),
     checklist: v.array(v.string()),
+    // Which checklist item indexes the technician has ticked off. Completion
+    // gate requires every item checked (unless a permitted override is given).
+    checklistDone: v.optional(v.array(v.number())),
     beforePhotos: v.array(v.string()),
     afterPhotos: v.array(v.string()),
     materials: v.optional(v.array(v.string())),
+    // Field-service capture (Task 04).
+    diagnosis: v.optional(v.string()),
+    internalNotes: v.optional(v.string()),
+    customerNotes: v.optional(v.string()),
+    // Completion record (Task 04). Set when the job is completed.
+    completionSummary: v.optional(v.string()),
+    warrantyNote: v.optional(v.string()),
+    // Populated only when completion gates were bypassed by a permitted actor.
+    completionOverrideReason: v.optional(v.string()),
+    completionOverrideByUserId: v.optional(v.id("users")),
+    // Who assigned the technician (authorized dispatch), for the audit trail.
+    assignedByUserId: v.optional(v.id("users")),
     customerSignoff: v.optional(v.boolean()),
     etaMinutes: v.optional(v.number()),
     assignedAt: v.number(),
@@ -441,6 +561,229 @@ export default defineSchema({
   })
     .index("by_place", ["placeId"])
     .index("by_status", ["status"]),
+  // Durable outbound message queue. Every customer-facing message
+  // (confirmation, reminders, en-route notice, review request, book-again,
+  // quote follow-up) is queued as a row here so delivery is decoupled from the
+  // originating mutation, survives restarts, and is processed by the Convex
+  // cron sweep. Transport stays simulated until real LINE credentials exist,
+  // but the row status (queued/sent/skipped/failed/cancelled) is always
+  // visible and testable.
+  notifications: defineTable({
+    placeId: v.id("places"),
+    bookingId: v.optional(v.id("bookings")),
+    quoteId: v.optional(v.id("quotes")),
+    reminderId: v.optional(v.id("retentionReminders")),
+    reviewId: v.optional(v.id("reviews")),
+    contactId: v.optional(v.id("contacts")),
+    type: v.union(
+      v.literal("lead_acknowledgement"),
+      v.literal("booking_confirmation"),
+      v.literal("reminder_24h"),
+      v.literal("reminder_final"),
+      v.literal("en_route"),
+      v.literal("review_request"),
+      v.literal("book_again"),
+      v.literal("quote_follow_up"),
+      // Scheduling change notices (Task 03). `cancellation` is still delivered
+      // even though its booking is cancelled (see notificationQueue.claim).
+      v.literal("reschedule"),
+      v.literal("cancellation"),
+      // Satisfaction follow-up 24–48h after completion (Task 05).
+      v.literal("satisfaction_follow_up")
+    ),
+    channel: contactChannel,
+    status: v.union(
+      v.literal("queued"),
+      v.literal("sending"),
+      v.literal("sent"),
+      v.literal("skipped"),
+      v.literal("failed"),
+      v.literal("cancelled")
+    ),
+    // When the message becomes due for delivery. The cron sweep only processes
+    // queued rows whose scheduledAt has passed.
+    scheduledAt: v.number(),
+    message: v.string(),
+    attempts: v.number(),
+    lastResult: v.optional(v.string()),
+    processedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_booking", ["bookingId"])
+    .index("by_quote", ["quoteId"])
+    .index("by_status", ["status"])
+    // Composite index lets the sweep fetch due queued rows in scheduledAt order
+    // without a full-table scan.
+    .index("by_due", ["status", "scheduledAt"]),
+  // Authenticated principals. `subject` is the stable identity id from the auth
+  // provider (Convex `ctx.auth.getUserIdentity().subject`). Users are
+  // auto-provisioned on first authenticated call; invited-but-not-yet-signed-in
+  // people get a placeholder subject (`invite:<email>`) that is relinked when
+  // they authenticate with a matching email.
+  users: defineTable({
+    subject: v.string(),
+    name: v.optional(v.string()),
+    email: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_subject", ["subject"])
+    .index("by_email", ["email"]),
+  // A user's role within one workspace (`place`). The (userId, placeId) pair is
+  // unique; this table is the single source of truth for tenant boundaries.
+  memberships: defineTable({
+    userId: v.id("users"),
+    placeId: v.id("places"),
+    role: workspaceRole,
+    status: membershipStatus,
+    invitedByUserId: v.optional(v.id("users")),
+    invitedEmail: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_place", ["placeId"])
+    .index("by_user_place", ["userId", "placeId"]),
+  // Append-only activity/event log. Rows are never updated or deleted; the
+  // timeline for any entity is reconstructed by reading these in order. Also the
+  // backbone for lead stage history and export/authorization audit trails.
+  auditEvents: defineTable({
+    placeId: v.id("places"),
+    actorUserId: v.optional(v.id("users")),
+    actorName: v.optional(v.string()),
+    // The entity this event is about, e.g. ("leads", <leadId>).
+    entityTable: v.string(),
+    entityId: v.string(),
+    // Dotted action name, e.g. "lead.created", "lead.stage_changed".
+    action: v.string(),
+    summary: v.string(),
+    // Structured payload (e.g. { from: "new", to: "qualified" }).
+    data: v.optional(v.any()),
+    createdAt: v.number(),
+  })
+    .index("by_place", ["placeId", "createdAt"])
+    .index("by_entity", ["entityTable", "entityId"]),
+  // Follow-up tasks attached to a lead/customer (call back, send photos, etc.).
+  leadTasks: defineTable({
+    placeId: v.id("places"),
+    leadId: v.id("leads"),
+    title: v.string(),
+    note: v.optional(v.string()),
+    dueAt: v.optional(v.number()),
+    status: v.union(
+      v.literal("open"),
+      v.literal("done"),
+      v.literal("cancelled")
+    ),
+    assignedToUserId: v.optional(v.id("users")),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    completedAt: v.optional(v.number()),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_lead", ["leadId"])
+    .index("by_place_status", ["placeId", "status"])
+    .index("by_assignee", ["assignedToUserId"]),
+  // Technician time-off / unavailability (Task 03). A slot or assignment that
+  // overlaps an absence window excludes that technician. Windows are stored as
+  // absolute timestamps so timezone math stays in one place.
+  technicianAbsences: defineTable({
+    placeId: v.id("places"),
+    technicianId: v.id("technicians"),
+    startAt: v.number(),
+    endAt: v.number(),
+    reason: v.optional(v.string()),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_technician", ["technicianId"]),
+  // Issued financial documents (Task 04). Separate from `payments` (which
+  // records money movement) so an invoice can be issued, printed, and voided
+  // independently of collection. Numbering is unique per place; issuance is
+  // idempotent per (placeId, idempotencyKey) so a retried "issue" click never
+  // mints a second number.
+  invoices: defineTable({
+    placeId: v.id("places"),
+    bookingId: v.optional(v.id("bookings")),
+    jobId: v.optional(v.id("jobs")),
+    quoteId: v.optional(v.id("quotes")),
+    contactId: v.optional(v.id("contacts")),
+    number: v.string(),
+    // Monotonic per-place sequence backing `number` (for gap detection).
+    sequence: v.number(),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("issued"),
+      v.literal("paid"),
+      v.literal("void")
+    ),
+    // Snapshot of the billed lines at issue time (integer minor units).
+    lineItems: v.array(
+      v.object({
+        label: v.string(),
+        qty: v.number(),
+        unitPrice: v.number(),
+        total: v.number(),
+      })
+    ),
+    subtotal: v.number(),
+    discount: v.optional(v.number()),
+    taxRate: v.optional(v.number()),
+    taxAmount: v.number(),
+    total: v.number(),
+    currency: v.string(),
+    idempotencyKey: v.optional(v.string()),
+    issuedByUserId: v.optional(v.id("users")),
+    issuedAt: v.optional(v.number()),
+    voidedByUserId: v.optional(v.id("users")),
+    voidReason: v.optional(v.string()),
+    voidedAt: v.optional(v.number()),
+    paidAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_booking", ["bookingId"])
+    .index("by_number", ["placeId", "number"])
+    .index("by_idempotency", ["placeId", "idempotencyKey"])
+    .index("by_status", ["status"]),
+  // Retention automation run ledger (Task 05). One row per (rule, trigger
+  // entity) so reprocessing a completion event is idempotent: a second run for
+  // the same dedupe key short-circuits instead of scheduling duplicate
+  // follow-ups. Also the audit surface for automation health.
+  automationRuns: defineTable({
+    placeId: v.id("places"),
+    rule: v.union(
+      v.literal("satisfaction_follow_up"),
+      v.literal("review_request"),
+      v.literal("maintenance_reminder"),
+      v.literal("referral_invite")
+    ),
+    // Stable dedupe key, e.g. `satisfaction_follow_up:<bookingId>`.
+    dedupeKey: v.string(),
+    bookingId: v.optional(v.id("bookings")),
+    jobId: v.optional(v.id("jobs")),
+    contactId: v.optional(v.id("contacts")),
+    status: v.union(
+      v.literal("scheduled"),
+      v.literal("sent"),
+      v.literal("suppressed"),
+      v.literal("cancelled"),
+      v.literal("failed")
+    ),
+    // Why a run was suppressed (opt_out / quiet_hours_deferred / negative_feedback).
+    reason: v.optional(v.string()),
+    notificationId: v.optional(v.id("notifications")),
+    scheduledAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_dedupe", ["placeId", "dedupeKey"])
+    .index("by_booking", ["bookingId"])
+    .index("by_rule", ["placeId", "rule"]),
   dashboardMetrics: defineTable({
     placeId: v.optional(v.id("places")),
     period: v.string(),
