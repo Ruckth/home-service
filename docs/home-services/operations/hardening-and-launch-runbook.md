@@ -97,8 +97,10 @@ surfaces (`/admin`, `/merchant`, `/tech/jobs/*`) now render only when
 otherwise they show an
 "unavailable" notice instead of an exposed admin (see
 `src/components/marketplace/demo-surface.tsx`). The legacy Convex operations
-queries/mutations enforce the same explicit flag, so bypassing the page does
-not expose the demo API by default. When the pages do render they carry a
+queries/mutations and seed/reset endpoints enforce the same explicit flag, so
+bypassing the page does not expose the demo API by default. For local demo
+development, enable it with
+`pnpm exec convex env set ALLOW_UNAUTHENTICATED_OPS 1`. When the pages do render they carry a
 persistent "Demo console · unauthenticated · not secured" banner and
 `robots: noindex`. This is **not** authentication — it only prevents a
 production deploy from silently serving an unauthenticated console as if it were
@@ -112,10 +114,10 @@ production floor without breaking the local demo.
 - **Environment validation** (`src/lib/env.ts`, `src/lib/env.server.ts`).
   Centralized, isomorphic access to `NEXT_PUBLIC_*` config with a strict
   server/public split (secrets live in `env.server.ts`). Production **fails
-  closed** on a missing/malformed `NEXT_PUBLIC_CONVEX_URL` via the
-  `instrumentation.ts` `register` hook at build and server startup; development
-  keeps the zero-config demo fallback. `.env.example` documents every variable
-  (no secret values).
+  closed** on a missing/malformed `NEXT_PUBLIC_CONVEX_URL` via `next.config.ts`
+  during builds and the `instrumentation.ts` `register` hook at server startup;
+  development keeps the zero-config demo fallback. `.env.example` documents
+  every variable (no secret values).
 - **Security headers** (`next.config.ts`). CSP compatible with Next, Convex
   (HTTP + WebSocket origins derived from the configured URL), and UploadThing;
   `frame-ancestors 'none'` + `X-Frame-Options: DENY`, `Referrer-Policy`,

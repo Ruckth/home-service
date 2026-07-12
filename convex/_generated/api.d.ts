@@ -10,6 +10,7 @@
 
 import type * as audit from "../audit.js";
 import type * as crons from "../crons.js";
+import type * as demoOps from "../demoOps.js";
 import type * as fieldService from "../fieldService.js";
 import type * as leadsCrm from "../leadsCrm.js";
 import type * as marketplace from "../marketplace.js";
@@ -32,6 +33,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   audit: typeof audit;
   crons: typeof crons;
+  demoOps: typeof demoOps;
   fieldService: typeof fieldService;
   leadsCrm: typeof leadsCrm;
   marketplace: typeof marketplace;

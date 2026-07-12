@@ -36,10 +36,13 @@ Install dependencies:
 pnpm install
 ```
 
-Then run the development server:
+Enable the private demo operations API in your local Convex deployment, then
+run both development servers in separate terminals:
 
 ```bash
+pnpm exec convex env set ALLOW_UNAUTHENTICATED_OPS 1
 pnpm dev
+pnpm convex
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.

@@ -1,5 +1,6 @@
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
+import { requireUnauthenticatedOpsEnabled } from "./demoOps";
 
 // Deterministic demo/seed workflow data so the technician route
 // (/tech/jobs/[id]) and the full merchant funnel can be reviewed and tested
@@ -77,6 +78,7 @@ async function clearSeed(ctx: MutationCtx) {
 export const seedDemoWorkflow = mutation({
   args: {},
   handler: async (ctx) => {
+    requireUnauthenticatedOpsEnabled();
     await clearSeed(ctx);
     const now = Date.now();
 
@@ -399,6 +401,7 @@ export const seedDemoWorkflow = mutation({
 export const getDemoJob = query({
   args: {},
   handler: async (ctx) => {
+    requireUnauthenticatedOpsEnabled();
     const place = await ctx.db
       .query("places")
       .withIndex("by_slug", (q) => q.eq("slug", SEED_SLUG))
@@ -424,6 +427,7 @@ export const getDemoJob = query({
 export const getSeedInfo = query({
   args: {},
   handler: async (ctx) => {
+    requireUnauthenticatedOpsEnabled();
     const place = await ctx.db
       .query("places")
       .withIndex("by_slug", (q) => q.eq("slug", SEED_SLUG))

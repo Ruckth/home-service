@@ -12,6 +12,7 @@ import {
   type BookingInput,
 } from "../src/lib/booking";
 import { nextDeliverableTime } from "./quietHours";
+import { requireUnauthenticatedOpsEnabled } from "./demoOps";
 
 const fallbackCover =
   "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80";
@@ -92,18 +93,6 @@ function makeToken(prefix: string) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random()
     .toString(36)
     .slice(2, 10)}`;
-}
-
-// The legacy operations API predates workspace authentication and is retained
-// only for local/private demos. Unlike a UI-only route guard, this check also
-// protects direct Convex calls. The flag must be set explicitly in the Convex
-// deployment environment; production deployments therefore fail closed.
-function requireUnauthenticatedOpsEnabled() {
-  if (process.env.ALLOW_UNAUTHENTICATED_OPS !== "1") {
-    throw new Error(
-      "Unauthenticated operations are disabled. Use the authorized workspace APIs."
-    );
-  }
 }
 
 function addMonths(timestamp: number, months: number) {

@@ -15,6 +15,13 @@ pnpm dev
 pnpm convex
 ```
 
+For the local demo operations consoles, enable the matching Convex-side guard
+once for the local deployment:
+
+```bash
+pnpm exec convex env set ALLOW_UNAUTHENTICATED_OPS 1
+```
+
 - `pnpm dev` starts the Next.js frontend.
 - `pnpm convex` starts the Convex backend and syncs its development functions/schema.
 - Keep both running while developing or verifying any change, even for frontend-focused work.

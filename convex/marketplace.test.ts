@@ -143,4 +143,14 @@ describe("legacy operations: fail-closed guard", () => {
       "Unauthenticated operations are disabled"
     );
   });
+
+  test("demo seed endpoints use the same direct-call guard", async () => {
+    const t = convexTest(schema, modules);
+    await expect(t.query(api.seed.getSeedInfo, {})).rejects.toThrow(
+      "Unauthenticated operations are disabled"
+    );
+    await expect(t.mutation(api.seed.seedDemoWorkflow, {})).rejects.toThrow(
+      "Unauthenticated operations are disabled"
+    );
+  });
 });
