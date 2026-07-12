@@ -31,5 +31,11 @@ async function PlaceLoader({
   }
 
   const preloaded = await preloadQuery(api.marketplace.getPlaceBySlug, { slug });
-  return <PlacePage slug={slug} preloaded={preloaded} />;
+  return (
+    <PlacePage
+      slug={slug}
+      preloaded={preloaded}
+      allowDemoFallback={process.env.NODE_ENV !== "production"}
+    />
+  );
 }

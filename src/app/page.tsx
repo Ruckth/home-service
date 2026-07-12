@@ -2,28 +2,29 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { preloadQuery } from "convex/nextjs";
 
-import { CatalogPage } from "@/components/marketplace/catalog-page";
+import { CatalogPage, CatalogPageSkeleton } from "@/components/marketplace/catalog-page";
 import { api } from "../../convex/_generated/api";
 
 export default function Home() {
   return (
-    <Suspense fallback={<CatalogPage />}>
+    <Suspense fallback={<CatalogPageSkeleton />}>
       <CatalogLoader />
     </Suspense>
   );
 }
 
-// Convex-owned, no-store: preloadQuery always hits the live deployment, so
-// this component stays dynamic while the Suspense fallback above (the same
-// demo/useQuery CatalogPage) is what cacheComponents prerenders as the shell.
+// Convex-owned, no-store: preloadQuery always hits the live deployment, so this
+// component stays dynamic while the Suspense fallback above (a backend-neutral
+// loading skeleton) is what cacheComponents prerenders as the static shell.
 async function CatalogLoader() {
   if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
     return <CatalogPage />;
   }
 
-  // Explicitly opt into dynamic rendering before preloadQuery's internal
-  // session-id generation touches Math.random(), which cacheComponents
-  // otherwise rejects as an un-attributed random value during prerendering.
+  // Explicit dynamic boundary before the no-store Convex preload: under Cache
+  // Components, preloadQuery must run per-request against the live deployment,
+  // so connection() opts this subtree out of the build-time-cached static
+  // shell instead of letting it be prerendered.
   await connection();
   const preloaded = await preloadQuery(api.marketplace.listPlaces);
   return <CatalogPage preloaded={preloaded} />;

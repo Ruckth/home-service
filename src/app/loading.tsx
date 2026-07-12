@@ -2,7 +2,11 @@ import { Card } from "@/components/ui/card";
 
 export default function Loading() {
   return (
-    <main className="min-h-screen bg-background text-foreground" aria-busy="true">
+    <div
+      className="min-h-screen bg-background text-foreground"
+      role="status"
+      aria-busy="true"
+    >
       <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
         <div className="space-y-3">
           <div className="h-8 w-52 animate-pulse rounded-md bg-muted" />
@@ -15,6 +19,6 @@ export default function Loading() {
         </div>
         <span className="sr-only">Loading page</span>
       </div>
-    </main>
+    </div>
   );
 }

@@ -39,65 +39,80 @@ import { LeadCard } from "@/components/marketplace/place/lead-request-card";
 export function PlacePage({
   slug,
   preloaded,
+  allowDemoFallback = false,
 }: {
   slug: string;
   preloaded?: Preloaded<typeof api.marketplace.getPlaceBySlug>;
+  allowDemoFallback?: boolean;
 }) {
   const convexReady = useConvexReady();
 
   if (preloaded) {
-    return <PlacePreloaded slug={slug} preloaded={preloaded} />;
+    return (
+      <PlacePreloaded
+        slug={slug}
+        preloaded={preloaded}
+        allowDemoFallback={allowDemoFallback}
+      />
+    );
   }
 
   if (!convexReady) {
     return <PlaceView place={findDemoPlace(slug)} convexReady={false} />;
   }
 
-  return <PlaceData slug={slug} />;
+  return <PlaceData slug={slug} allowDemoFallback={allowDemoFallback} />;
 }
 
 // Server-preloaded path: usePreloadedQuery hydrates from the SSR snapshot and
 // then subscribes reactively, so no separate useQuery call runs after mount.
+// A configured deployment is the source of truth: a null result is genuinely
+// missing, even when the slug matches built-in demo data.
 function PlacePreloaded({
   slug,
   preloaded,
+  allowDemoFallback,
 }: {
   slug: string;
   preloaded: Preloaded<typeof api.marketplace.getPlaceBySlug>;
+  allowDemoFallback: boolean;
 }) {
   const data = usePreloadedQuery(preloaded);
-  const demoPlace = findDemoPlace(slug);
 
   if (data === null) {
-    if (demoPlace.slug === slug) {
+    const demoPlace = findDemoPlace(slug);
+    if (allowDemoFallback && demoPlace.slug === slug) {
       return <PlaceView place={demoPlace} convexReady={false} />;
     }
     return <PlaceMissing slug={slug} />;
   }
 
   const place = data as Place;
-  return <PlaceView place={place} convexReady={Boolean(data)} />;
+  return <PlaceView place={place} convexReady />;
 }
 
-function PlaceData({ slug }: { slug: string }) {
+function PlaceData({
+  slug,
+  allowDemoFallback,
+}: {
+  slug: string;
+  allowDemoFallback: boolean;
+}) {
   const data = useQuery(api.marketplace.getPlaceBySlug, { slug });
-  const demoPlace = findDemoPlace(slug);
 
   if (data === undefined) {
-    if (demoPlace.slug === slug) {
-      return <PlaceView place={demoPlace} convexReady={false} />;
-    }
     return <PlaceLoading />;
   }
   if (data === null) {
-    if (demoPlace.slug === slug) {
+    const demoPlace = findDemoPlace(slug);
+    if (allowDemoFallback && demoPlace.slug === slug) {
       return <PlaceView place={demoPlace} convexReady={false} />;
     }
     return <PlaceMissing slug={slug} />;
   }
 
   const place = data as Place;
-  return <PlaceView place={place} convexReady={Boolean(data)} />;
+  return <PlaceView place={place} convexReady />;
 }
 
 export function PlacePageSkeleton() {
@@ -106,16 +121,20 @@ export function PlacePageSkeleton() {
 
 function PlaceLoading() {
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <div
+      className="min-h-screen bg-background text-foreground"
+      role="status"
+      aria-busy="true"
+    >
       <div className="mx-auto flex min-h-screen w-full max-w-4xl items-center justify-center px-4">
         <Card className="w-full p-6 text-center">
           <p className="text-lg font-semibold">Loading place...</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Connecting to Convex and fetching the merchant page.
+            Fetching the merchant page.
           </p>
         </Card>
       </div>
-    </main>
+    </div>
   );
 }
 

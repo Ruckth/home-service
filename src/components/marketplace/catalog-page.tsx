@@ -95,11 +95,32 @@ function CatalogPreloaded({
   return <CatalogView places={places} />;
 }
 
+// Backend-neutral, non-interactive static shell. Avoid duplicating live form
+// controls while React replaces the Suspense fallback during hydration.
+export function CatalogPageSkeleton() {
+  return (
+    <div className="min-h-screen bg-background text-foreground" role="status" aria-busy="true">
+      <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6">
+        <div className="space-y-3">
+          <div className="h-9 w-72 max-w-full animate-pulse rounded-md bg-muted" />
+          <div className="h-4 w-full max-w-xl animate-pulse rounded-md bg-muted" />
+        </div>
+        <div className="mt-8 grid gap-4 md:grid-cols-2">
+          {demoPlaces.map((place) => (
+            <Card key={place.slug} className="min-h-[380px] animate-pulse bg-muted/50" />
+          ))}
+        </div>
+        <span className="sr-only">Loading the latest places</span>
+      </div>
+    </div>
+  );
+}
+
 function CatalogData() {
   const data = useQuery(api.marketplace.listPlaces);
 
   if (data === undefined) {
-    return <CatalogView places={demoPlaces} usingDemoData isLoading />;
+    return <CatalogView places={demoPlaces} isLoading />;
   }
 
   const places = normalizePlaces(data);
@@ -314,6 +335,10 @@ function CatalogView({
                 <p className="mt-3 text-xs text-muted-foreground">
                   Showing sample data until Convex is configured.
                 </p>
+              ) : isLoading ? (
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Loading the latest places...
+                </p>
               ) : null}
             </div>
 
@@ -338,7 +363,7 @@ function CatalogView({
                   </p>
                   <p className="mt-2 text-sm text-muted-foreground">
                     {isLoading
-                      ? "Connecting to Convex and fetching merchant pages."
+                      ? "Fetching the latest merchant pages."
                       : "Try a different search or clear the active filters."}
                   </p>
                 </div>
@@ -558,7 +583,7 @@ function CatalogView({
           {filteredPlaces.length === 0 ? (
             <Card className="p-6 text-center md:col-span-2 xl:col-span-3">
               <p className="font-semibold">
-                {isLoading ? "Catalog data is loading from Convex." : "No service places match these filters."}
+                {isLoading ? "Loading the latest places..." : "No service places match these filters."}
               </p>
               {!isLoading ? (
                 <>

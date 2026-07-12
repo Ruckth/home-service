@@ -22,12 +22,13 @@ export function useConvexReady() {
 const FALLBACK_CONVEX_URL = "http://127.0.0.1:3210";
 
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
-  // ConvexReactClient generates a random session id on construction.
-  // cacheComponents forbids that outside a Suspense boundary while
-  // prerendering (a value baked into a build-time-cached shell would leak
-  // across requests/users). This boundary resolves synchronously per
-  // request, so it adds no visible loading state — it only tells Next this
-  // subtree can't be part of a build-time-cached static shell.
+  // ConvexReactClient generates a random session id (Math.random()) at
+  // construction. This provider wraps the whole app in the root layout, so it
+  // is present even on pages that prerender without their own Suspense loader
+  // (e.g. /_not-found). Cache Components rejects an un-attributed random value
+  // baked into the build-time static shell, so this boundary excludes the
+  // client construction from that shell. It resolves per request with no
+  // visible loading state.
   return (
     <Suspense fallback={null}>
       <ConvexClientProviderInner>{children}</ConvexClientProviderInner>
