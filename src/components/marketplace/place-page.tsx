@@ -17,7 +17,7 @@ import {
   Star,
   Zap,
 } from "lucide-react";
-import { useQuery } from "convex/react";
+import { useQuery, usePreloadedQuery, type Preloaded } from "convex/react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,14 +36,47 @@ import {
 import { findDemoPlace, type Place, type ServiceItem } from "@/lib/demo-data";
 import { LeadCard } from "@/components/marketplace/place/lead-request-card";
 
-export function PlacePage({ slug }: { slug: string }) {
+export function PlacePage({
+  slug,
+  preloaded,
+}: {
+  slug: string;
+  preloaded?: Preloaded<typeof api.marketplace.getPlaceBySlug>;
+}) {
   const convexReady = useConvexReady();
+
+  if (preloaded) {
+    return <PlacePreloaded slug={slug} preloaded={preloaded} />;
+  }
 
   if (!convexReady) {
     return <PlaceView place={findDemoPlace(slug)} convexReady={false} />;
   }
 
   return <PlaceData slug={slug} />;
+}
+
+// Server-preloaded path: usePreloadedQuery hydrates from the SSR snapshot and
+// then subscribes reactively, so no separate useQuery call runs after mount.
+function PlacePreloaded({
+  slug,
+  preloaded,
+}: {
+  slug: string;
+  preloaded: Preloaded<typeof api.marketplace.getPlaceBySlug>;
+}) {
+  const data = usePreloadedQuery(preloaded);
+  const demoPlace = findDemoPlace(slug);
+
+  if (data === null) {
+    if (demoPlace.slug === slug) {
+      return <PlaceView place={demoPlace} convexReady={false} />;
+    }
+    return <PlaceMissing slug={slug} />;
+  }
+
+  const place = data as Place;
+  return <PlaceView place={place} convexReady={Boolean(data)} />;
 }
 
 function PlaceData({ slug }: { slug: string }) {
@@ -65,6 +98,10 @@ function PlaceData({ slug }: { slug: string }) {
 
   const place = data as Place;
   return <PlaceView place={place} convexReady={Boolean(data)} />;
+}
+
+export function PlacePageSkeleton() {
+  return <PlaceLoading />;
 }
 
 function PlaceLoading() {

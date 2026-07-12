@@ -13,7 +13,7 @@ import {
   Store,
   X,
 } from "lucide-react";
-import { useQuery } from "convex/react";
+import { useQuery, usePreloadedQuery, type Preloaded } from "convex/react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -65,14 +65,34 @@ function normalizePlaces(value: unknown): Place[] {
   return value as Place[];
 }
 
-export function CatalogPage() {
+export function CatalogPage({
+  preloaded,
+}: {
+  preloaded?: Preloaded<typeof api.marketplace.listPlaces>;
+}) {
   const convexReady = useConvexReady();
+
+  if (preloaded) {
+    return <CatalogPreloaded preloaded={preloaded} />;
+  }
 
   if (!convexReady) {
     return <CatalogView places={demoPlaces} usingDemoData />;
   }
 
   return <CatalogData />;
+}
+
+// Server-preloaded path: usePreloadedQuery hydrates from the SSR snapshot and
+// then subscribes reactively, so no separate useQuery call runs after mount.
+function CatalogPreloaded({
+  preloaded,
+}: {
+  preloaded: Preloaded<typeof api.marketplace.listPlaces>;
+}) {
+  const data = usePreloadedQuery(preloaded);
+  const places = normalizePlaces(data);
+  return <CatalogView places={places} />;
 }
 
 function CatalogData() {
