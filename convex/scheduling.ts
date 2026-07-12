@@ -729,7 +729,7 @@ export const listAppointments = query({
     // lexicographically, so the compound index avoids scanning a workspace's
     // full booking history while still returning old requested windows
     // correctly. The UI intentionally caps one board response at 1,000 rows.
-    const bookings = await ctx.db
+    const scheduledBookings = await ctx.db
       .query("bookings")
       .withIndex("by_place_scheduled", (q) => {
         const placeRange = q.eq("placeId", args.placeId);
@@ -744,6 +744,22 @@ export const listAppointments = query({
       })
       .order(hasDateRange ? "asc" : "desc")
       .take(1000);
+
+    // Quote-accepted work enters the scheduling queue with scheduledDate="".
+    // A date range excludes that index key, but dispatchers must not lose the
+    // unscheduled queue while viewing a day/week board. Read it explicitly and
+    // keep the combined response within the same 1,000-row contract.
+    const unscheduledBookings =
+      hasDateRange && scheduledBookings.length < 1000
+        ? await ctx.db
+            .query("bookings")
+            .withIndex("by_place_scheduled", (q) =>
+              q.eq("placeId", args.placeId).eq("scheduledDate", "")
+            )
+            .order("desc")
+            .take(1000 - scheduledBookings.length)
+        : [];
+    const bookings = [...unscheduledBookings, ...scheduledBookings];
 
     const rows = await Promise.all(
       bookings.map(async (b) => {

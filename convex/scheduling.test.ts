@@ -287,7 +287,7 @@ describe("scheduling: authorization boundaries", () => {
 });
 
 describe("scheduling: indexed appointment windows", () => {
-  test("date windows are exact and the no-range fallback shows latest dates first", async () => {
+  test("date windows retain unscheduled work and the fallback shows latest dates first", async () => {
     const t = convexTest(schema, modules);
     const placeId = await seedPlace(t);
     const owner = await ownerOf(t, placeId);
@@ -295,12 +295,17 @@ describe("scheduling: indexed appointment windows", () => {
     await insertBooking(t, placeId, { scheduledDate: "2024-01-01" });
     await insertBooking(t, placeId, { scheduledDate: "2026-08-02" });
     await insertBooking(t, placeId, { scheduledDate: "2026-08-03" });
+    await insertBooking(t, placeId, {
+      scheduledDate: "",
+      arrivalWindowLabel: "To be scheduled",
+    });
 
     const latest = await owner.query(api.scheduling.listAppointments, { placeId });
     expect(latest.appointments.map((row) => row.booking.scheduledDate)).toEqual([
       "2026-08-03",
       "2026-08-02",
       "2024-01-01",
+      "",
     ]);
 
     const window = await owner.query(api.scheduling.listAppointments, {
@@ -309,6 +314,7 @@ describe("scheduling: indexed appointment windows", () => {
       toDate: "2026-08-02",
     });
     expect(window.appointments.map((row) => row.booking.scheduledDate)).toEqual([
+      "",
       "2026-08-02",
     ]);
   });
