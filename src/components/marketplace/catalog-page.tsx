@@ -141,6 +141,7 @@ function CatalogView({
   const [showFilters, setShowFilters] = useState(false);
   const urlStateReady = useRef(false);
   const filterPanelRef = useRef<HTMLDivElement>(null);
+  const resultsRef = useRef<HTMLElement>(null);
   const categories = useMemo(
     () =>
       Array.from(
@@ -288,75 +289,78 @@ function CatalogView({
     });
   };
 
+  const scrollToResults = () => {
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <section className="border-b border-border">
-        <div className="mx-auto grid min-h-[92vh] w-full max-w-7xl gap-8 px-4 py-5 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:py-8">
-          <div className="flex flex-col justify-between gap-8">
-            <nav className="flex items-center justify-between">
-              <Link href="/" className="flex items-center gap-2 text-sm font-semibold">
+      <section className="overflow-hidden bg-[#10183c] text-white">
+        <div className="mx-auto w-full max-w-7xl px-4 pb-7 pt-4 sm:px-6 sm:pb-10 sm:pt-6 lg:pb-12">
+          <nav className="flex items-center justify-between gap-3">
+            <Link href="/" className="flex items-center gap-2.5 text-sm font-bold tracking-tight">
+              <span className="flex size-8 items-center justify-center rounded-xl bg-[#ff9d2e] text-[#10183c]">
                 <Store className="size-4" />
-                Home Service
-              </Link>
-              <Button asChild variant="outline">
-                <Link href="/merchant">Post service</Link>
-              </Button>
-            </nav>
+              </span>
+              Home Service
+            </Link>
+            <Button asChild variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+              <Link href="/merchant">Post a service</Link>
+            </Button>
+          </nav>
 
+          <div className="mt-10 grid items-center gap-9 lg:mt-14 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] lg:gap-12">
             <div className="max-w-xl">
-              <Badge variant="outline" className="mb-4">
-                Merchant pages and customer leads
+              <Badge className="border-0 bg-[#ff9d2e] px-3 py-1 text-[#10183c] hover:bg-[#ff9d2e]">
+                Trusted help, close to home
               </Badge>
-              <h1 className="text-4xl font-semibold leading-[1.08] sm:text-5xl">
-                Find local service sellers without losing the customer thread.
+              <h1 className="mt-5 text-4xl font-semibold leading-[0.98] tracking-[-0.04em] sm:text-5xl lg:text-6xl">
+                Bring a great local service home.
               </h1>
-              <p className="mt-5 text-base leading-7 text-muted-foreground">
-                Customers can search, compare, request a quote, and return later.
-                Merchants get a simple place page and a fast posting flow.
+              <p className="mt-5 max-w-lg text-base leading-7 text-white/72 sm:text-lg">
+                Search local specialists, compare what they offer, and book or request a quote with confidence.
               </p>
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+
+              <div className="mt-7 rounded-2xl bg-white p-2 shadow-2xl shadow-black/20 xl:flex xl:items-center">
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#667085]" />
                   <Input
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search plumbing, AC, moving..."
-                    className="h-11 pl-9"
+                    placeholder="What do you need help with?"
+                    aria-label="Search local services"
+                    className="h-12 border-0 bg-transparent pl-10 text-[#10183c] shadow-none placeholder:text-[#7c849a] focus-visible:ring-0"
                   />
                 </div>
-                <Button asChild className="h-11">
-                  <Link href="/merchant">
-                    Sell a service
-                    <ArrowRight />
-                  </Link>
+                <Button
+                  type="button"
+                  className="mt-1 h-11 w-full bg-[#ff9d2e] px-5 font-semibold text-[#10183c] hover:bg-[#ffb14f] xl:mt-0 xl:w-auto"
+                  onClick={scrollToResults}
+                >
+                  View {filteredPlaces.length} {filteredPlaces.length === 1 ? "service" : "services"}
+                  <ArrowRight />
                 </Button>
               </div>
+              <p className="mt-3 text-xs text-white/55">Results update as you type.</p>
               {usingDemoData ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  Showing sample data until Convex is configured.
-                </p>
+                <p className="mt-1 text-xs text-white/55">Showing sample data until Convex is configured.</p>
               ) : isLoading ? (
-                <p className="mt-3 text-xs text-muted-foreground">
-                  Loading the latest places...
-                </p>
+                <p className="mt-1 text-xs text-white/55">Loading the latest places...</p>
               ) : null}
+
+              <div className="mt-7 flex flex-wrap gap-x-5 gap-y-3 text-sm text-white/82">
+                <span className="flex items-center gap-2"><ShieldCheck className="size-4 text-[#ffb14f]" />Clear services and warranties</span>
+                <span className="flex items-center gap-2"><Star className="size-4 fill-[#ffb14f] text-[#ffb14f]" />Local customer reviews</span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 text-sm">
-              <Metric value={filteredPlaces.length.toString()} label="places" />
-              <Metric
-                value={catalogMetrics.bookable.toString()}
-                label="bookable"
-              />
-              <Metric value={catalogMetrics.reviewLabel} label="review avg" />
-            </div>
-          </div>
-
-          <div className="flex items-end">
-            {filteredPlaces.length > 0 ? (
-              <ImageCatalogCarousel places={filteredPlaces} />
-            ) : (
-              <Card className="flex min-h-96 w-full items-center justify-center p-6 text-center">
+            <div className="relative lg:pl-4">
+              <div className="absolute -inset-4 -z-0 rounded-[2rem] bg-[#263267]" />
+              <div className="relative z-10">
+                {filteredPlaces.length > 0 ? (
+                  <ImageCatalogCarousel places={filteredPlaces} />
+                ) : (
+                  <Card className="flex min-h-96 w-full items-center justify-center border-0 bg-white p-6 text-center text-foreground">
                 <div>
                   <p className="text-lg font-semibold">
                     {isLoading ? "Loading catalog..." : "No places found"}
@@ -367,19 +371,31 @@ function CatalogView({
                       : "Try a different search or clear the active filters."}
                   </p>
                 </div>
-              </Card>
-            )}
+                  </Card>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-10 grid grid-cols-3 divide-x divide-white/15 rounded-2xl border border-white/15 bg-white/5 text-sm sm:max-w-xl">
+            <Metric value={filteredPlaces.length.toString()} label="local places" />
+            <Metric value={catalogMetrics.bookable.toString()} label="ready to book" />
+            <Metric value={catalogMetrics.reviewLabel} label="average rating" />
           </div>
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6">
-        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
+      <section
+        ref={resultsRef}
+        id="service-places"
+        className="scroll-mt-4 mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 sm:py-16"
+      >
+        <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
           <div>
-            <h2 className="text-2xl font-semibold">Service places</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Each place gets a sell page with images, items, contact channels,
-              and a lead form.
+            <p className="text-sm font-bold uppercase tracking-[0.16em] text-[#dc7416]">Browse local help</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Services worth calling back.</h2>
+            <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+              Explore independent local businesses with transparent services, contact options, and booking details.
             </p>
           </div>
           <Button
@@ -388,7 +404,7 @@ function CatalogView({
             aria-expanded={showFilters}
             aria-controls="catalog-filters"
             onClick={() => setShowFilters((current) => !current)}
-            className="h-10"
+            className="h-10 border-[#d9dce8] px-4"
           >
             <Filter />
             {showFilters ? "Hide filters" : "Filter"}
@@ -731,9 +747,9 @@ function placeSummary(place: Place) {
 
 function Metric({ value, label }: { value: string; label: string }) {
   return (
-    <div className="border border-border bg-card p-3">
-      <p className="text-2xl font-semibold">{value}</p>
-      <p className="text-xs text-muted-foreground">{label}</p>
+    <div className="min-w-0 px-3 py-3.5 text-center sm:px-4">
+      <p className="truncate text-xl font-semibold tracking-[-0.03em] text-white sm:text-2xl">{value}</p>
+      <p className="mt-0.5 truncate text-[10px] font-medium uppercase tracking-[0.1em] text-white/55 sm:text-xs">{label}</p>
     </div>
   );
 }

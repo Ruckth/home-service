@@ -51,23 +51,23 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
           {places.map((place) => (
             <CarouselItem
               key={place.slug}
-              className="basis-[86%] pl-3 sm:basis-1/2 lg:basis-1/3"
+              className="basis-full pl-3"
             >
-              <Card className="group relative aspect-[4/5] overflow-hidden border-border/80 p-0">
+              <Card className="group relative aspect-[4/3] overflow-hidden rounded-[1.75rem] border-white/10 p-0 shadow-2xl shadow-black/20">
                 <Image
                   src={place.coverImageUrl}
                   alt={`${place.name} service work`}
                   fill
                   priority={places.indexOf(place) === 0}
-                  sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 86vw"
+                  sizes="(min-width: 1024px) 50vw, 100vw"
                   className="object-cover transition-transform duration-500 group-hover:scale-105"
                 />
-                <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent p-4 text-white">
-                  <p className="mb-2 text-xs font-medium uppercase">
+                <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/90 via-black/60 to-transparent px-5 pb-5 pt-16 text-white sm:px-6 sm:pb-6">
+                  <p className="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-white/75">
                     {place.city}
                   </p>
-                  <h3 className="text-lg font-semibold">{place.name}</h3>
-                  <p className="mt-1 line-clamp-2 text-sm text-white/85">
+                  <h3 className="max-w-sm text-xl font-semibold leading-tight sm:text-2xl">{place.name}</h3>
+                  <p className="mt-2 max-w-md line-clamp-2 text-sm leading-6 text-white/82">
                     {place.tagline}
                   </p>
                 </div>
@@ -76,7 +76,7 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
           ))}
         </CarouselContent>
       </Carousel>
-      <div className="mt-3 flex items-center justify-between">
+      <div className="mt-4 flex items-center justify-between px-1">
         <div className="flex gap-1.5">
           {Array.from({ length: count }).map((_, index) => (
             <button
@@ -85,8 +85,8 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
               className={cn(
                 "h-2 rounded-full transition-all",
                 index === current
-                  ? "w-5 bg-primary"
-                  : "w-2 bg-muted-foreground/30 hover:bg-muted-foreground/60"
+                  ? "w-6 bg-[#ff9d2e]"
+                  : "w-2 bg-white/35 hover:bg-white/65"
               )}
               onClick={() => api?.scrollTo(index)}
               type="button"
@@ -100,6 +100,7 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
             size="icon"
             aria-label="Previous catalog slide"
             onClick={() => api?.scrollPrev()}
+            className="border-white/15 bg-white text-[#10183c] hover:bg-white/90"
           >
             <ArrowLeft />
           </Button>
@@ -109,6 +110,7 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
             size="icon"
             aria-label="Next catalog slide"
             onClick={() => api?.scrollNext()}
+            className="border-white/15 bg-white text-[#10183c] hover:bg-white/90"
           >
             <ArrowRight />
           </Button>

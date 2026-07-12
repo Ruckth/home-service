@@ -1,4 +1,4 @@
-import { MapPin, Star } from "lucide-react";
+import { ArrowRight, MapPin, Star } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { ImageDescriptionCard } from "@/components/marketplace/image-description-card";
@@ -50,21 +50,29 @@ export function PlaceCard({
       imageAlt={`${place.name} service work`}
       priority={priority}
       title={place.name}
+      description={place.tagline || place.description}
       href={`/places/${place.slug}`}
       linkLabel={`Open ${place.name}`}
-      aspectClassName="min-h-[380px]"
+      aspectClassName="min-h-[420px]"
+      className="rounded-2xl ring-[#10183c]/10 transition-transform duration-300 hover:-translate-y-1 hover:shadow-xl"
       eyebrow={
         <div className="space-y-1">
-          <Badge variant="secondary" className="bg-background/90">
+          <Badge variant="secondary" className="rounded-full bg-white px-3 text-[#10183c] shadow-sm">
             {place.items[0]?.category ?? "Service"}
           </Badge>
-          <p className="flex items-center gap-1 text-xs text-white drop-shadow">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-white drop-shadow">
             <MapPin className="size-3.5" />
             {place.area}
           </p>
         </div>
       }
       meta={rating !== null ? <RatingStars rating={rating} /> : null}
+      action={
+        <span className="inline-flex items-center gap-2 text-sm font-semibold text-white">
+          View service
+          <ArrowRight className="size-4" />
+        </span>
+      }
     />
   );
 }
