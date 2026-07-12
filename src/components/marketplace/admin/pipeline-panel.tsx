@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Modal } from "@/components/ui/modal";
 import { Separator } from "@/components/ui/separator";
 import { api } from "../../../../convex/_generated/api";
 import { formatCurrency } from "@/lib/booking";
@@ -252,24 +253,24 @@ function PaymentCollector({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Collect payment"
+    <Modal
+      onClose={onClose}
+      titleId="payment-collector-title"
+      className="max-h-[90vh] w-full max-w-md overflow-auto rounded-xl bg-card p-5 text-card-foreground ring-1 ring-foreground/10"
     >
-      <Card className="max-h-[90vh] w-full max-w-md overflow-auto p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Collect payment</h2>
-            <p className="text-sm text-muted-foreground">
-              {booking.customerName} · {booking.itemTitle || "Service"}
-            </p>
-          </div>
-          <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close">
-            <X />
-          </Button>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="payment-collector-title" className="text-lg font-semibold">
+            Collect payment
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {booking.customerName} · {booking.itemTitle || "Service"}
+          </p>
         </div>
+        <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close">
+          <X />
+        </Button>
+      </div>
 
         <div className="mt-4 space-y-2">
           <Label>Method</Label>
@@ -355,8 +356,7 @@ function PaymentCollector({
             Convex is not configured, so this payment cannot be recorded.
           </p>
         ) : null}
-      </Card>
-    </div>
+    </Modal>
   );
 }
 

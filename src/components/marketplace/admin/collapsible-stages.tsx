@@ -15,6 +15,7 @@ export function CollapsibleStages({ children }: { children: ReactNode }) {
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
+        aria-controls="stages-panels"
         className="mb-3 flex w-full items-center justify-between rounded-lg border border-border p-3 text-left lg:hidden"
       >
         <span className="text-sm font-medium">
@@ -25,6 +26,7 @@ export function CollapsibleStages({ children }: { children: ReactNode }) {
         />
       </button>
       <div
+        id="stages-panels"
         className={
           open
             ? "grid gap-6 lg:grid-cols-2 xl:grid-cols-3"

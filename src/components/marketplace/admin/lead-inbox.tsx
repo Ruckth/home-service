@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Modal } from "@/components/ui/modal";
 import { Separator } from "@/components/ui/separator";
 import { api } from "../../../../convex/_generated/api";
 import { formatCurrency } from "@/lib/booking";
@@ -308,24 +309,24 @@ function QuoteBuilder({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Quote builder"
+    <Modal
+      onClose={onClose}
+      titleId="quote-builder-title"
+      className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-xl bg-card p-5 text-card-foreground ring-1 ring-foreground/10"
     >
-      <Card className="max-h-[90vh] w-full max-w-lg overflow-auto p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">Build quote</h2>
-            <p className="text-sm text-muted-foreground">
-              {lead.customerName} · {lead.contactChannel}
-            </p>
-          </div>
-          <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close">
-            <X />
-          </Button>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 id="quote-builder-title" className="text-lg font-semibold">
+            Build quote
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {lead.customerName} · {lead.contactChannel}
+          </p>
         </div>
+        <Button size="icon" variant="ghost" onClick={onClose} aria-label="Close">
+          <X />
+        </Button>
+      </div>
 
         <div className="mt-4 space-y-2">
           <Label htmlFor="quote-title">Title</Label>
@@ -462,7 +463,6 @@ function QuoteBuilder({
             Convex is not configured, so this quote cannot be sent.
           </p>
         ) : null}
-      </Card>
-    </div>
+    </Modal>
   );
 }

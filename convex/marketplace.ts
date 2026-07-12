@@ -94,6 +94,18 @@ function makeToken(prefix: string) {
     .slice(2, 10)}`;
 }
 
+// The legacy operations API predates workspace authentication and is retained
+// only for local/private demos. Unlike a UI-only route guard, this check also
+// protects direct Convex calls. The flag must be set explicitly in the Convex
+// deployment environment; production deployments therefore fail closed.
+function requireUnauthenticatedOpsEnabled() {
+  if (process.env.ALLOW_UNAUTHENTICATED_OPS !== "1") {
+    throw new Error(
+      "Unauthenticated operations are disabled. Use the authorized workspace APIs."
+    );
+  }
+}
+
 function addMonths(timestamp: number, months: number) {
   const date = new Date(timestamp);
   date.setMonth(date.getMonth() + months);
@@ -365,6 +377,7 @@ export const createMerchantPost = mutation({
     checklistText: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const now = Date.now();
     const baseSlug = slugify(args.placeName) || `place-${now}`;
     let slug = baseSlug;
@@ -660,6 +673,7 @@ export const getOpsDashboard = query({
     placeId: v.optional(v.id("places")),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const { placeId } = args;
     // Each table is read via its by_place index when a placeId is supplied
     // (true per-merchant scoping), otherwise a bounded global scan. Queries are
@@ -851,6 +865,7 @@ export const updateLeadStatus = mutation({
     ),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const lead = await ctx.db.get(args.leadId);
     if (!lead) throw new Error("Lead not found.");
     // Any status change other than staying "new" is a merchant response, so
@@ -872,6 +887,7 @@ export const classifyLeadPricePath = mutation({
     pricePath: pricePathArg,
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const lead = await ctx.db.get(args.leadId);
     if (!lead) throw new Error("Lead not found.");
     const patch: Partial<Doc<"leads">> = { pricePath: args.pricePath };
@@ -891,6 +907,7 @@ export const markLeadLost = mutation({
     reason: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const lead = await ctx.db.get(args.leadId);
     if (!lead) throw new Error("Lead not found.");
     const patch: Partial<Doc<"leads">> = { status: "lost" };
@@ -926,6 +943,7 @@ export const createQuote = mutation({
     followUpDays: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const now = Date.now();
     const day = 24 * 60 * 60 * 1000;
     const lineItems = args.lineItems
@@ -1007,6 +1025,7 @@ export const updateQuoteStatus = mutation({
     ),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     await ctx.db.patch(args.quoteId, {
       status: args.status,
       updatedAt: Date.now(),
@@ -1275,6 +1294,7 @@ export const declineQuoteByToken = mutation({
 export const acceptBookingRequest = mutation({
   args: { bookingId: v.id("bookings") },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
     await ctx.db.patch(args.bookingId, { status: "confirmed" });
@@ -1303,6 +1323,7 @@ export const assignJob = mutation({
     technicianName: v.string(),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
     const existingJob = await ctx.db
@@ -1430,6 +1451,7 @@ export const updateJobStatus = mutation({
     afterPhotoUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const job = await ctx.db.get(args.jobId);
     if (!job) throw new Error("Job not found.");
     // Workflow guard: jobs move forward through the status order (or cancel).
@@ -1503,6 +1525,7 @@ export const collectPayment = mutation({
     taxInvoiceRequested: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const booking = await ctx.db.get(args.bookingId);
     if (!booking) throw new Error("Booking not found.");
     // Workflow guard: payment cannot be collected before the job is completed.
@@ -1702,6 +1725,7 @@ export const updateRetentionReminderStatus = mutation({
     ),
   },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     await ctx.db.patch(args.reminderId, { status: args.status });
     return args.reminderId;
   },
@@ -1710,6 +1734,7 @@ export const updateRetentionReminderStatus = mutation({
 export const resolveCustomerServiceCase = mutation({
   args: { caseId: v.id("customerServiceCases") },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     await ctx.db.patch(args.caseId, {
       status: "resolved",
       resolvedAt: Date.now(),
@@ -1740,6 +1765,7 @@ export const getBookAgainByToken = query({
 export const getJobDetail = query({
   args: { jobId: v.id("jobs") },
   handler: async (ctx, args) => {
+    requireUnauthenticatedOpsEnabled();
     const job = await ctx.db.get(args.jobId);
     if (!job) return null;
     const booking = await ctx.db.get(job.bookingId);

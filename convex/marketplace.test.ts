@@ -135,3 +135,12 @@ describe("public catalog: bounded reads", () => {
     expect(detail?.items.length).toBe(MAX_ACTIVE_ITEMS_PER_PLACE);
   });
 });
+
+describe("legacy operations: fail-closed guard", () => {
+  test("direct dashboard access is rejected unless demo operations are explicitly enabled", async () => {
+    const t = convexTest(schema, modules);
+    await expect(t.query(api.marketplace.getOpsDashboard, {})).rejects.toThrow(
+      "Unauthenticated operations are disabled"
+    );
+  });
+});

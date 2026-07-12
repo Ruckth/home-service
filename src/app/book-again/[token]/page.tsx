@@ -1,4 +1,10 @@
+import type { Metadata } from "next";
 import { BookAgainPage } from "@/components/marketplace/book-again-page";
+
+export const metadata: Metadata = {
+  title: "Book again",
+  robots: { index: false, follow: false },
+};
 
 export default async function Page({
   params,

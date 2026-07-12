@@ -91,7 +91,57 @@ calls the legacy unauthenticated `marketplace.*` mutations. To finish migration:
 Until then the authorized layer correctly refuses access when unauthenticated,
 which is why the demo UI intentionally keeps using the legacy path.
 
-## 6. Go / no-go checklist
+**Production fail-closed guard (Phase 5).** The unauthenticated operational
+surfaces (`/admin`, `/merchant`, `/tech/jobs/*`) now render only when
+`ALLOW_UNAUTHENTICATED_OPS=1` in the Next host and Convex deployment;
+otherwise they show an
+"unavailable" notice instead of an exposed admin (see
+`src/components/marketplace/demo-surface.tsx`). The legacy Convex operations
+queries/mutations enforce the same explicit flag, so bypassing the page does
+not expose the demo API by default. When the pages do render they carry a
+persistent "Demo console · unauthenticated · not secured" banner and
+`robots: noindex`. This is **not** authentication — it only prevents a
+production deploy from silently serving an unauthenticated console as if it were
+secure. Wiring a real identity provider (above) remains the go-live gate.
+
+## 6. Repository hardening (Phase 5, production-preparable)
+
+These are implemented in-repo and do not require credentials. They raise the
+production floor without breaking the local demo.
+
+- **Environment validation** (`src/lib/env.ts`, `src/lib/env.server.ts`).
+  Centralized, isomorphic access to `NEXT_PUBLIC_*` config with a strict
+  server/public split (secrets live in `env.server.ts`). Production **fails
+  closed** on a missing/malformed `NEXT_PUBLIC_CONVEX_URL` via the
+  `instrumentation.ts` `register` hook at build and server startup; development
+  keeps the zero-config demo fallback. `.env.example` documents every variable
+  (no secret values).
+- **Security headers** (`next.config.ts`). CSP compatible with Next, Convex
+  (HTTP + WebSocket origins derived from the configured URL), and UploadThing;
+  `frame-ancestors 'none'` + `X-Frame-Options: DENY`, `Referrer-Policy`,
+  `Permissions-Policy`, `X-Content-Type-Options: nosniff`, and HSTS on HTTPS
+  production origins (disable with `HSTS_DISABLED=1` if needed). `unsafe-eval`
+  is dev-only; the `unsafe-inline` script tradeoff (vs. a nonce middleware
+  incompatible with Cache Components) is documented inline. **Upgrade path:**
+  add a nonce middleware if/when dynamic rendering is acceptable.
+- **Metadata** (`layout.tsx`, `app/robots.ts`, `app/sitemap.ts`,
+  `app/manifest.ts`, per-place `generateMetadata`). `metadataBase` from the
+  validated site URL, title template, robots, sitemap (live places in
+  production; demo fallback only in development), and manifest. No binary
+  image assets are generated.
+- **Observability** (`instrumentation.ts` `onRequestError`). Structured,
+  dependency-free error logging with **no PII** — only the parameterized route,
+  method, and error identity/digest. The existing `error.tsx` /
+  `global-error.tsx` UI is unchanged.
+- **Accessibility.** `CollapsibleStages` now wires `aria-controls` to its panel;
+  the quote-builder and payment-collector dialogs use a focus-managed `Modal`
+  (`src/components/ui/modal.tsx`): focus entry, Escape to close, focus trap, and
+  focus restore, labelled by their headings.
+
+Still external (see below): live edge rate limiting, provider credentials,
+backups on real infrastructure, and the actual deployment.
+
+## 7. Go / no-go checklist
 
 - [ ] `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm build` all green.
 - [ ] No open severity-1/2 defect; lower-severity defects have a documented,
