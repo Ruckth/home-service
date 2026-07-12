@@ -73,7 +73,11 @@ export async function recordLeadStageChange(
   });
 }
 
-// Read the full ordered timeline for a single entity.
+// Read the full ordered timeline for a single entity. A single lead/job/
+// booking accumulates at most dozens of lifecycle events, so an unbounded
+// per-entity collect stays cheap; it is the cross-workspace/global audit
+// scans that would need bounding, and none exist (every caller reads one
+// entity's timeline through the by_entity index).
 export async function getEntityTimeline(
   ctx: QueryCtx | MutationCtx,
   entityTable: TableName,

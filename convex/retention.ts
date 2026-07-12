@@ -297,11 +297,19 @@ export const attachReferralLead = mutation({
     const lead = await ctx.db.get(args.leadId);
     if (!lead || lead.placeId !== args.placeId) throw new AuthorizationError("FORBIDDEN");
 
-    const runs = await ctx.db
+    // Every contact can generate a referral code, so the referral_invite run
+    // count for a place grows unboundedly over time — look the code up
+    // directly via the compound index instead of collecting every code ever
+    // issued and scanning for a match in memory.
+    const match = await ctx.db
       .query("automationRuns")
-      .withIndex("by_rule", (q) => q.eq("placeId", args.placeId).eq("rule", "referral_invite"))
-      .collect();
-    const match = runs.find((r) => r.reason === args.code.trim());
+      .withIndex("by_rule_reason", (q) =>
+        q
+          .eq("placeId", args.placeId)
+          .eq("rule", "referral_invite")
+          .eq("reason", args.code.trim())
+      )
+      .first();
     if (!match) throw new ConvexError({ code: "INVALID", message: "Unknown referral code." });
     // Guard against self-referral merging: a lead's own contact cannot be the
     // referrer.

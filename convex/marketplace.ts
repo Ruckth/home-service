@@ -278,25 +278,36 @@ export async function queueLeadAcknowledgement(
   return notificationId;
 }
 
+// Bounds for the public catalog reads below (listPlaces/getPlaceBySlug), which
+// are unauthenticated and preloaded on the homepage / place page, so they must
+// never perform an unbounded table scan.
+//   - MAX_ACTIVE_PLACES: the homepage catalog shows at most this many active
+//     merchants. Far beyond any realistic near-term merchant count for this
+//     pilot; raise it (and add real pagination) before it becomes limiting.
+//   - MAX_ACTIVE_ITEMS_PER_PLACE: each place's active item list is capped
+//     separately (via the items.by_place_active index) so one merchant with an
+//     unusually large catalog cannot blow up every visitor's payload.
+const MAX_ACTIVE_PLACES = 100;
+const MAX_ACTIVE_ITEMS_PER_PLACE = 50;
+
 export const listPlaces = query({
   args: {},
   handler: async (ctx) => {
     const places = await ctx.db
       .query("places")
       .withIndex("by_active", (q) => q.eq("isActive", true))
-      .collect();
+      .take(MAX_ACTIVE_PLACES);
 
     return Promise.all(
       places.map(async (place) => {
         const items = await ctx.db
           .query("items")
-          .withIndex("by_place", (q) => q.eq("placeId", place._id))
-          .collect();
+          .withIndex("by_place_active", (q) =>
+            q.eq("placeId", place._id).eq("isActive", true)
+          )
+          .take(MAX_ACTIVE_ITEMS_PER_PLACE);
 
-        return {
-          ...place,
-          items: items.filter((item) => item.isActive),
-        };
+        return { ...place, items };
       })
     );
   },
@@ -318,13 +329,12 @@ export const getPlaceBySlug = query({
 
     const items = await ctx.db
       .query("items")
-      .withIndex("by_place", (q) => q.eq("placeId", place._id))
-      .collect();
+      .withIndex("by_place_active", (q) =>
+        q.eq("placeId", place._id).eq("isActive", true)
+      )
+      .take(MAX_ACTIVE_ITEMS_PER_PLACE);
 
-    return {
-      ...place,
-      items: items.filter((item) => item.isActive),
-    };
+    return { ...place, items };
   },
 });
 
@@ -1500,6 +1510,9 @@ export const collectPayment = mutation({
       throw new Error("Cannot collect payment before the job is completed.");
     }
     const now = Date.now();
+    // Scoped to one booking via the index first; a booking accumulates at
+    // most a handful of payment attempts, so filtering that tiny set by
+    // status in memory does not warrant its own compound index.
     const existingPaidPayment = await ctx.db
       .query("payments")
       .withIndex("by_booking", (q) => q.eq("bookingId", args.bookingId))
@@ -1652,11 +1665,14 @@ export const submitInternalReview = mutation({
       submittedAt: Date.now(),
     });
     if (args.rating <= 3) {
-      const existingCase = await ctx.db
+      // A review has at most a handful of cases ever opened against it, so
+      // scoping by the reviewId index and checking status in memory stays
+      // cheap while preserving "only skip when an OPEN case already exists".
+      const casesForReview = await ctx.db
         .query("customerServiceCases")
-        .withIndex("by_status", (q) => q.eq("status", "open"))
-        .filter((q) => q.eq(q.field("reviewId"), review._id))
-        .first();
+        .withIndex("by_review", (q) => q.eq("reviewId", review._id))
+        .collect();
+      const existingCase = casesForReview.find((c) => c.status === "open");
       if (!existingCase) {
         await ctx.db.insert("customerServiceCases", {
           placeId: review.placeId,

@@ -86,6 +86,9 @@ export const listTechnicians = query({
   args: { placeId: v.id("places"), includeInactive: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     await requireMembership(ctx, args.placeId, "schedule.read");
+    // Roster size is bounded by real staffing (a service business has tens of
+    // technicians, not thousands), so collecting the place's roster and
+    // filtering active in memory does not warrant its own compound index.
     const techs = await ctx.db
       .query("technicians")
       .withIndex("by_place", (q) => q.eq("placeId", args.placeId))
@@ -132,8 +135,9 @@ export const upsertTechnician = mutation({
       }
       const existingLink = await ctx.db
         .query("technicians")
-        .withIndex("by_user", (q) => q.eq("userId", args.userId!))
-        .filter((q) => q.eq(q.field("placeId"), args.placeId))
+        .withIndex("by_user_place", (q) =>
+          q.eq("userId", args.userId!).eq("placeId", args.placeId)
+        )
         .first();
       if (existingLink && existingLink._id !== args.technicianId) {
         throw new ConvexError({
@@ -720,20 +724,29 @@ export const listAppointments = query({
   },
   handler: async (ctx, args) => {
     await requireMembership(ctx, args.placeId, "schedule.read");
+    const hasDateRange = Boolean(args.fromDate || args.toDate);
+    // The dispatch board is a bounded, indexed date-range read. ISO dates sort
+    // lexicographically, so the compound index avoids scanning a workspace's
+    // full booking history while still returning old requested windows
+    // correctly. The UI intentionally caps one board response at 1,000 rows.
     const bookings = await ctx.db
       .query("bookings")
-      .withIndex("by_place", (q) => q.eq("placeId", args.placeId))
-      .order("desc")
+      .withIndex("by_place_scheduled", (q) => {
+        const placeRange = q.eq("placeId", args.placeId);
+        if (args.fromDate && args.toDate) {
+          return placeRange
+            .gte("scheduledDate", args.fromDate)
+            .lte("scheduledDate", args.toDate);
+        }
+        if (args.fromDate) return placeRange.gte("scheduledDate", args.fromDate);
+        if (args.toDate) return placeRange.lte("scheduledDate", args.toDate);
+        return placeRange;
+      })
+      .order(hasDateRange ? "asc" : "desc")
       .take(1000);
 
-    const inRange = bookings.filter((b) => {
-      if (args.fromDate && b.scheduledDate && b.scheduledDate < args.fromDate) return false;
-      if (args.toDate && b.scheduledDate && b.scheduledDate > args.toDate) return false;
-      return true;
-    });
-
     const rows = await Promise.all(
-      inRange.map(async (b) => {
+      bookings.map(async (b) => {
         const job = await ctx.db
           .query("jobs")
           .withIndex("by_booking", (q) => q.eq("bookingId", b._id))

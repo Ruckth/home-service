@@ -193,7 +193,11 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_place", ["placeId"])
-    .index("by_active", ["isActive"]),
+    // Public catalog reads (listPlaces/getPlaceBySlug) filter to a single
+    // place's active items; this compound index lets that run as a direct
+    // range scan instead of collecting every item for the place and
+    // discarding inactive ones in memory.
+    .index("by_place_active", ["placeId", "isActive"]),
   leads: defineTable({
     placeId: v.id("places"),
     itemId: v.optional(v.id("items")),
@@ -298,6 +302,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_place", ["placeId"])
+    .index("by_place_scheduled", ["placeId", "scheduledDate"])
     .index("by_item", ["itemId"])
     .index("by_status", ["status"])
     .index("by_contact", ["contactId"])
@@ -426,8 +431,11 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_place", ["placeId"])
-    .index("by_user", ["userId"])
-    .index("by_active", ["isActive"]),
+    // Every lookup of a user's technician profile also scopes to a
+    // workspace (a user can hold a technician profile at more than one
+    // place), so this compound index replaces a single-field `userId`
+    // index + in-memory placeId filter.
+    .index("by_user_place", ["userId", "placeId"]),
   jobs: defineTable({
     placeId: v.id("places"),
     bookingId: v.id("bookings"),
@@ -470,8 +478,12 @@ export default defineSchema({
   })
     .index("by_place", ["placeId"])
     .index("by_booking", ["bookingId"])
-    .index("by_status", ["status"])
-    .index("by_technician", ["technicianId"]),
+    // Technician "today" boards filter a place's jobs down to the small set
+    // of in-flight statuses; this compound index lets that read each status
+    // bucket directly instead of collecting every job the place has ever had.
+    .index("by_place_status", ["placeId", "status"])
+    .index("by_technician", ["technicianId"])
+    .index("by_technician_status", ["technicianId", "status"]),
   payments: defineTable({
     placeId: v.id("places"),
     bookingId: v.id("bookings"),
@@ -560,7 +572,10 @@ export default defineSchema({
     resolvedAt: v.optional(v.number()),
   })
     .index("by_place", ["placeId"])
-    .index("by_status", ["status"]),
+    // Post-payment review submission looks up "is there already an open case
+    // for this review" by reviewId; this index makes that a direct lookup
+    // instead of scanning every open case across every place.
+    .index("by_review", ["reviewId"]),
   // Durable outbound message queue. Every customer-facing message
   // (confirmation, reminders, en-route notice, review request, book-again,
   // quote follow-up) is queued as a row here so delivery is decoupled from the
@@ -748,7 +763,11 @@ export default defineSchema({
     .index("by_booking", ["bookingId"])
     .index("by_number", ["placeId", "number"])
     .index("by_idempotency", ["placeId", "idempotencyKey"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    // Next invoice sequence is the current max for the place; ordering this
+    // index descending and taking one row keeps that an O(1) lookup instead
+    // of collecting every invoice the place has ever issued.
+    .index("by_place_sequence", ["placeId", "sequence"]),
   // Retention automation run ledger (Task 05). One row per (rule, trigger
   // entity) so reprocessing a completion event is idempotent: a second run for
   // the same dedupe key short-circuits instead of scheduling duplicate
@@ -783,7 +802,10 @@ export default defineSchema({
     .index("by_place", ["placeId"])
     .index("by_dedupe", ["placeId", "dedupeKey"])
     .index("by_booking", ["bookingId"])
-    .index("by_rule", ["placeId", "rule"]),
+    // Referral code lookup (`reason` holds the opaque code for
+    // rule="referral_invite" rows) as a direct point lookup instead of
+    // collecting every automation run ever issued for the rule.
+    .index("by_rule_reason", ["placeId", "rule", "reason"]),
   dashboardMetrics: defineTable({
     placeId: v.optional(v.id("places")),
     period: v.string(),

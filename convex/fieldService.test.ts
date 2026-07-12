@@ -411,3 +411,100 @@ describe("field service: authorization", () => {
     ).rejects.toThrow();
   });
 });
+
+// Exercises the technicians.by_user_place and jobs.by_place_status compound
+// indexes introduced for scalability: a technician's profile lookup must stay
+// scoped to (userId, placeId), not just userId, and a workspace's "today"
+// board must only surface in-flight job statuses.
+describe("field service: compound-index scoping", () => {
+  test("listTechnicianJobs scopes the technician-by-user lookup per workspace and excludes completed jobs", async () => {
+    const t = convexTest(schema, modules);
+    const placeA = await seedPlace(t);
+    const placeB = await t.run(async (ctx) =>
+      ctx.db.insert("places", {
+        name: "Field Co B",
+        slug: "field-co-b",
+        tagline: "",
+        description: "",
+        city: "Bangkok",
+        area: "Central",
+        coverImageUrl: "https://example.com/c2.jpg",
+        galleryImageUrls: [],
+        isActive: true,
+        createdAt: Date.now(),
+      })
+    );
+    const ownerA = await ownerOf(t, placeA);
+    const ownerB = t.withIdentity({ subject: "owner-f", name: "Owner", email: "owner-f@example.com" });
+    await ownerB.mutation(api.workspace.bootstrapWorkspaceOwner, { placeId: placeB });
+
+    // Same person holds a technician profile at two different workspaces.
+    await ownerA.mutation(api.workspace.inviteMember, {
+      placeId: placeA,
+      email: "cross-place-tech@example.com",
+      role: "technician",
+    });
+    await ownerB.mutation(api.workspace.inviteMember, {
+      placeId: placeB,
+      email: "cross-place-tech@example.com",
+      role: "technician",
+    });
+    const techUser = t.withIdentity({
+      subject: "cross-place-tech",
+      email: "cross-place-tech@example.com",
+      name: "Cross Tech",
+    });
+    const { userId } = await techUser.mutation(api.workspace.ensureUser, {});
+
+    const profileA = await ownerA.mutation(api.scheduling.upsertTechnician, {
+      placeId: placeA,
+      name: "Cross Tech",
+      skills: [],
+      userId,
+    });
+    const profileB = await ownerB.mutation(api.scheduling.upsertTechnician, {
+      placeId: placeB,
+      name: "Cross Tech",
+      skills: [],
+      userId,
+    });
+
+    const bookingA1 = await insertBooking(t, placeA, { scheduledDate: "2026-09-01" });
+    const bookingA2 = await insertBooking(t, placeA, { scheduledDate: "2026-09-02" });
+    const jobA1 = await ownerA.mutation(api.scheduling.assignTechnician, {
+      placeId: placeA,
+      bookingId: bookingA1,
+      technicianId: profileA,
+    });
+    const jobA2 = await ownerA.mutation(api.scheduling.assignTechnician, {
+      placeId: placeA,
+      bookingId: bookingA2,
+      technicianId: profileA,
+    });
+    // Complete jobA2 so it must drop out of the active board.
+    await ownerA.mutation(api.fieldService.completeJob, {
+      placeId: placeA,
+      jobId: jobA2.jobId,
+      completionSummary: "done",
+      override: true,
+      overrideReason: "test override",
+    });
+
+    const bookingB = await insertBooking(t, placeB, { scheduledDate: "2026-09-01" });
+    const jobB = await ownerB.mutation(api.scheduling.assignTechnician, {
+      placeId: placeB,
+      bookingId: bookingB,
+      technicianId: profileB,
+    });
+
+    const visibleAtA = await techUser.query(api.fieldService.listTechnicianJobs, {
+      placeId: placeA,
+    });
+    expect(visibleAtA.map((row) => row.job._id)).toEqual([jobA1.jobId]);
+
+    const visibleAtB = await techUser.query(api.fieldService.listTechnicianJobs, {
+      placeId: placeB,
+    });
+    expect(visibleAtB.map((row) => row.job._id)).toEqual([jobB.jobId]);
+  });
+});

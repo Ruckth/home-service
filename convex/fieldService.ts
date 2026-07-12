@@ -62,8 +62,9 @@ async function requireJobAccess(
   if (actor.role === "technician") {
     const profile = await ctx.db
       .query("technicians")
-      .withIndex("by_user", (q) => q.eq("userId", actor.user._id))
-      .filter((q) => q.eq(q.field("placeId"), placeId))
+      .withIndex("by_user_place", (q) =>
+        q.eq("userId", actor.user._id).eq("placeId", placeId)
+      )
       .first();
     if (!profile || job.technicianId !== profile._id) {
       throw new AuthorizationError("FORBIDDEN");
@@ -94,6 +95,27 @@ export const getJobDetail = query({
   },
 });
 
+// In-flight job statuses shown on a technician's "today" board. Deliberately
+// excludes the two terminal statuses ("completed", "cancelled"), which make up
+// the bulk of a place's job history over time.
+const JOB_STATUS_IS_ACTIVE: Record<Doc<"jobs">["status"], boolean> = {
+  assigned: true,
+  accepted: true,
+  on_the_way: true,
+  arrived: true,
+  working: true,
+  completed: false,
+  cancelled: false,
+};
+const ACTIVE_JOB_STATUSES = (
+  Object.entries(JOB_STATUS_IS_ACTIVE) as Array<
+    [Doc<"jobs">["status"], boolean]
+  >
+)
+  .filter(([, isActive]) => isActive)
+  .map(([status]) => status);
+const MAX_ACTIVE_JOBS_PER_STATUS = 200;
+
 export const listTechnicianJobs = query({
   args: { placeId: v.id("places"), technicianId: v.optional(v.id("technicians")) },
   handler: async (ctx, args) => {
@@ -102,24 +124,43 @@ export const listTechnicianJobs = query({
     if (actor.role === "technician") {
       const profile = await ctx.db
         .query("technicians")
-        .withIndex("by_user", (q) => q.eq("userId", actor.user._id))
-        .filter((q) => q.eq(q.field("placeId"), args.placeId))
+        .withIndex("by_user_place", (q) =>
+          q.eq("userId", actor.user._id).eq("placeId", args.placeId)
+        )
         .first();
       if (!profile || (technicianId && technicianId !== profile._id)) {
         throw new AuthorizationError("FORBIDDEN");
       }
       technicianId = profile._id;
     }
-    const jobs = await ctx.db
-      .query("jobs")
-      .withIndex("by_place", (q) => q.eq("placeId", args.placeId))
-      .collect();
-    const active = jobs.filter(
-      (j) =>
-        j.status !== "completed" &&
-        j.status !== "cancelled" &&
-        (!technicianId || j.technicianId === technicianId)
+    // Read each in-flight status bucket via the (placeId, status) index
+    // instead of collecting every job the place has ever had and discarding
+    // completed/cancelled rows in memory — the historical job count is
+    // unbounded, but the in-flight set at any moment is small.
+    const activeByStatus = await Promise.all(
+      ACTIVE_JOB_STATUSES.map((status) => {
+        if (technicianId) {
+          return ctx.db
+            .query("jobs")
+            .withIndex("by_technician_status", (q) =>
+              q.eq("technicianId", technicianId).eq("status", status)
+            )
+            .order("desc")
+            .take(MAX_ACTIVE_JOBS_PER_STATUS);
+        }
+        return ctx.db
+          .query("jobs")
+          .withIndex("by_place_status", (q) =>
+            q.eq("placeId", args.placeId).eq("status", status)
+          )
+          .order("desc")
+          .take(MAX_ACTIVE_JOBS_PER_STATUS);
+      })
     );
+    const active = activeByStatus
+      .flat()
+      .filter((j) => j.placeId === args.placeId)
+      .sort((a, b) => b.assignedAt - a.assignedAt);
     return Promise.all(
       active.map(async (job) => ({
         job,
@@ -444,11 +485,17 @@ async function nextInvoiceSequence(
   ctx: MutationCtx,
   placeId: Id<"places">
 ): Promise<number> {
-  const invoices = await ctx.db
+  // Correctness-critical: this backs the unique per-place invoice number, so
+  // it must see the true max sequence (an arbitrary `take` truncation could
+  // silently reuse a number). The (placeId, sequence) index ordered
+  // descending makes that an O(1) read instead of collecting every invoice
+  // the place has ever issued.
+  const last = await ctx.db
     .query("invoices")
-    .withIndex("by_place", (q) => q.eq("placeId", placeId))
-    .collect();
-  return invoices.reduce((max, i) => Math.max(max, i.sequence), 0) + 1;
+    .withIndex("by_place_sequence", (q) => q.eq("placeId", placeId))
+    .order("desc")
+    .first();
+  return (last?.sequence ?? 0) + 1;
 }
 
 export const issueInvoice = mutation({
@@ -654,6 +701,9 @@ export const recordManualPayment = mutation({
       throw new AuthorizationError("FORBIDDEN");
     }
 
+    // Scoped to one booking via the index first; a booking accumulates at
+    // most a handful of payment attempts, so filtering that tiny set by
+    // status in memory does not warrant its own compound index.
     const existingPaid = await ctx.db
       .query("payments")
       .withIndex("by_booking", (q) => q.eq("bookingId", args.bookingId))

@@ -115,6 +115,10 @@ export const createManualLead = mutation({
     });
 
     // Soft duplicate detection: an existing open lead for the same contact.
+    // A contact's total lead count across every place they've ever
+    // contacted is bounded by realistic human behavior (at most low
+    // hundreds over years), not by platform-wide volume, so collecting it
+    // via the by_contact index does not warrant its own compound index.
     let duplicateOfLeadId: Id<"leads"> | undefined;
     if (contactId) {
       const priorForContact = await ctx.db
@@ -194,6 +198,11 @@ export const listWorkspaceLeads = query({
     const limit = Math.min(Math.max(args.limit ?? 100, 1), 500);
     const search = args.search?.trim().toLowerCase();
 
+    // Status/assignee/pricePath/tag/search all combine with AND semantics and
+    // status is itself an OR over an array, so no single compound index can
+    // serve every combination; this bounds the scan to the 1000 most recent
+    // leads (a recency window, same tradeoff as listAppointments below) and
+    // filters in memory instead of collecting the place's entire lead history.
     const all = await ctx.db
       .query("leads")
       .withIndex("by_place", (q) => q.eq("placeId", args.placeId))
