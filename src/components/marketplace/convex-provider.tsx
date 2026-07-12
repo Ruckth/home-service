@@ -14,23 +14,21 @@ export function useConvexReady() {
   return useContext(ConvexReadyContext);
 }
 
+// Falls back to an unreachable local URL when NEXT_PUBLIC_CONVEX_URL is unset
+// (e.g. during build-time prerendering) so ConvexProvider can always mount —
+// descendants still call useQuery/useMutation (with skip) and those hooks
+// require provider context regardless of whether the backend is configured.
+const FALLBACK_CONVEX_URL = "http://127.0.0.1:3210";
+
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   const client = useMemo(
-    () => (convexUrl ? new ConvexReactClient(convexUrl) : null),
+    () => new ConvexReactClient(convexUrl ?? FALLBACK_CONVEX_URL),
     [convexUrl]
   );
 
-  if (!client) {
-    return (
-      <ConvexReadyContext.Provider value={false}>
-        {children}
-      </ConvexReadyContext.Provider>
-    );
-  }
-
   return (
-    <ConvexReadyContext.Provider value>
+    <ConvexReadyContext.Provider value={Boolean(convexUrl)}>
       <ConvexProvider client={client}>{children}</ConvexProvider>
     </ConvexReadyContext.Provider>
   );

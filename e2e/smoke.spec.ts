@@ -122,6 +122,10 @@ test.describe("merchant routes", () => {
   });
 
   test("seeded technician job packet renders", async ({ page }) => {
+    test.skip(
+      !process.env.NEXT_PUBLIC_CONVEX_URL,
+      "requires a seeded Convex deployment (NEXT_PUBLIC_CONVEX_URL not configured)"
+    );
     const errors = trackPageErrors(page);
     await page.goto("/tech/jobs/demo");
     // Seeded job packet includes the before/after photo capture section.

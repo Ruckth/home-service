@@ -19,6 +19,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
+import { type FunctionArgs } from "convex/server";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -537,18 +538,34 @@ function ServiceConfidence({ place }: { place: Place }) {
   );
 }
 
-function LeadCard({
-  place,
-  convexReady,
-  attribution,
-  variant = "primary",
-}: {
+type LeadCardProps = {
   place: Place;
   convexReady: boolean;
   attribution?: Attribution;
   variant?: "primary" | "secondary";
-}) {
+};
+
+type CreateLead = (args: FunctionArgs<typeof api.marketplace.createLead>) => Promise<unknown>;
+
+function LeadCard(props: LeadCardProps) {
+  return props.convexReady ? <ConnectedLeadCard {...props} /> : <LeadCardContent {...props} />;
+}
+
+function ConnectedLeadCard(props: LeadCardProps) {
   const createLead = useMutation(api.marketplace.createLead);
+
+  return <LeadCardContent {...props} createLead={createLead} />;
+}
+
+function LeadCardContent({
+  place,
+  convexReady,
+  attribution,
+  variant = "primary",
+  createLead,
+}: LeadCardProps & {
+  createLead?: CreateLead;
+}) {
   const categories = useMemo(
     () => place.items.map((item) => item.category),
     [place.items]
@@ -616,6 +633,11 @@ function LeadCard({
     if (!convexReady || !place._id) {
       setSavedRef("demo-preview");
       setStatus("saved");
+      return;
+    }
+
+    if (!createLead) {
+      setStatus("error");
       return;
     }
 

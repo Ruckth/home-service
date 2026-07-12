@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
-  CalendarClock,
   Filter,
   MapPin,
   Repeat,
@@ -533,70 +532,33 @@ function CatalogView({
           ) : null}
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredPlaces.map((place) => (
-            <ImageDescriptionCard
-              key={place.slug}
-              imageUrl={place.coverImageUrl}
-              imageAlt={`${place.name} service work`}
-              title={place.name}
-              description={place.description}
-              aspectClassName="min-h-[380px]"
-              eyebrow={
-                <div className="space-y-1">
-                  <Badge variant="secondary" className="bg-background/90">
-                    {place.items[0]?.category ?? "Service"}
-                  </Badge>
-                  <p className="flex items-center gap-1 text-xs text-white drop-shadow">
-                    <MapPin className="size-3.5" />
-                    {place.area}
-                  </p>
-                </div>
-              }
-              badges={
-                <>
-                  {placeSummary(place).reviewLabel ? (
-                    <Badge variant="secondary" className="gap-1 bg-background/90">
-                      <Star className="size-3" />
-                      {placeSummary(place).reviewLabel}
+          {filteredPlaces.map((place) => {
+            const rating = placeAverageRating(place);
+
+            return (
+              <ImageDescriptionCard
+                key={place.slug}
+                imageUrl={place.coverImageUrl}
+                imageAlt={`${place.name} service work`}
+                title={place.name}
+                href={`/places/${place.slug}`}
+                linkLabel={`Open ${place.name}`}
+                aspectClassName="min-h-[380px]"
+                eyebrow={
+                  <div className="space-y-1">
+                    <Badge variant="secondary" className="bg-background/90">
+                      {place.items[0]?.category ?? "Service"}
                     </Badge>
-                  ) : null}
-                  {placeSummary(place).bookableCount > 0 ? (
-                    <Badge variant="secondary" className="gap-1 bg-background/90">
-                      <CalendarClock className="size-3" />
-                      {placeSummary(place).bookableCount} bookable
-                    </Badge>
-                  ) : null}
-                  {place.warrantyLabel ? (
-                    <Badge variant="secondary" className="gap-1 bg-background/90">
-                      <ShieldCheck className="size-3" />
-                      warranty
-                    </Badge>
-                  ) : null}
-                </>
-              }
-              meta={
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p>{place.items.length} posted services</p>
-                    {placeSummary(place).cycleLabel ? (
-                      <p className="mt-1 flex items-center gap-1 truncate text-xs text-white/85">
-                        <Repeat className="size-3" />
-                        {placeSummary(place).cycleLabel}
-                      </p>
-                    ) : null}
+                    <p className="flex items-center gap-1 text-xs text-white drop-shadow">
+                      <MapPin className="size-3.5" />
+                      {place.area}
+                    </p>
                   </div>
-                </div>
-              }
-              action={
-                <Button asChild variant="secondary" className="w-full">
-                  <Link href={`/places/${place.slug}`}>
-                    View
-                    <ArrowRight />
-                  </Link>
-                </Button>
-              }
-            />
-          ))}
+                }
+                meta={rating !== null ? <RatingStars rating={rating} /> : null}
+              />
+            );
+          })}
           {filteredPlaces.length === 0 ? (
             <Card className="p-6 text-center md:col-span-2 xl:col-span-3">
               <p className="font-semibold">
@@ -750,6 +712,29 @@ function placeSummary(place: Place) {
       ? serviceCycleLabel(shortestCycle)
       : null,
   };
+}
+
+function RatingStars({ rating }: { rating: number }) {
+  const starFill = `${Math.min(Math.max(rating, 0), 5) * 20}%`;
+
+  return (
+    <div className="flex items-center gap-1.5" aria-label={`Rated ${rating.toFixed(1)} out of 5`}>
+      <span>{rating.toFixed(1)}</span>
+      <span className="relative flex text-white/35" aria-hidden="true">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Star key={index} className="size-3.5" />
+        ))}
+        <span
+          className="absolute inset-y-0 left-0 flex overflow-hidden text-amber-300"
+          style={{ width: starFill }}
+        >
+          {Array.from({ length: 5 }, (_, index) => (
+            <Star key={index} className="size-3.5 shrink-0 fill-current" />
+          ))}
+        </span>
+      </span>
+    </div>
+  );
 }
 
 function Metric({ value, label }: { value: string; label: string }) {

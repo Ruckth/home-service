@@ -27,24 +27,34 @@ configured.
 
 ## Getting Started
 
-First, run the development server:
+This project requires Node 22 and pnpm 11 (see `.node-version` and the
+`packageManager`/`engines` fields in `package.json`).
+
+Install dependencies:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
+```
+
+Then run the development server:
+
+```bash
 pnpm dev
-# or
-bun dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+CI (and other reproducible installs) should use a frozen lockfile install
+instead:
+
+```bash
+pnpm install --frozen-lockfile
+```
+
 For customer, owner, dispatcher, and technician verification, follow the
 [role test steps](./docs/home-services/operations/role-test-steps.md).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You can start editing the page by modifying `src/app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
