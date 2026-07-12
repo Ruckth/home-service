@@ -20,11 +20,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ImageCatalogCarousel } from "@/components/marketplace/service-carousels";
-import { ImageDescriptionCard } from "@/components/marketplace/image-description-card";
 import { useConvexReady } from "@/components/marketplace/convex-provider";
 import { api } from "../../../convex/_generated/api";
 import { demoPlaces, type Place } from "@/lib/demo-data";
 import { serviceCycleLabel } from "@/lib/booking";
+import { placeAverageRating, PlaceCard } from "@/components/marketplace/catalog/place-card";
 
 type BookingFilter = "all" | "bookable" | "quote";
 type RatingFilter = 0 | 4 | 4.5;
@@ -532,33 +532,9 @@ function CatalogView({
           ) : null}
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredPlaces.map((place) => {
-            const rating = placeAverageRating(place);
-
-            return (
-              <ImageDescriptionCard
-                key={place.slug}
-                imageUrl={place.coverImageUrl}
-                imageAlt={`${place.name} service work`}
-                title={place.name}
-                href={`/places/${place.slug}`}
-                linkLabel={`Open ${place.name}`}
-                aspectClassName="min-h-[380px]"
-                eyebrow={
-                  <div className="space-y-1">
-                    <Badge variant="secondary" className="bg-background/90">
-                      {place.items[0]?.category ?? "Service"}
-                    </Badge>
-                    <p className="flex items-center gap-1 text-xs text-white drop-shadow">
-                      <MapPin className="size-3.5" />
-                      {place.area}
-                    </p>
-                  </div>
-                }
-                meta={rating !== null ? <RatingStars rating={rating} /> : null}
-              />
-            );
-          })}
+          {filteredPlaces.map((place) => (
+            <PlaceCard key={place.slug} place={place} />
+          ))}
           {filteredPlaces.length === 0 ? (
             <Card className="p-6 text-center md:col-span-2 xl:col-span-3">
               <p className="font-semibold">
@@ -686,12 +662,6 @@ function buildActiveFilterChips(filters: CatalogFilters): ActiveFilterChip[] {
   return chips;
 }
 
-function placeAverageRating(place: Place) {
-  const reviews = place.reviews ?? [];
-  if (reviews.length === 0) return null;
-  return reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length;
-}
-
 function placeSummary(place: Place) {
   const reviews = place.reviews ?? [];
   const totalRating = reviews.reduce((sum, review) => sum + review.rating, 0);
@@ -712,29 +682,6 @@ function placeSummary(place: Place) {
       ? serviceCycleLabel(shortestCycle)
       : null,
   };
-}
-
-function RatingStars({ rating }: { rating: number }) {
-  const starFill = `${Math.min(Math.max(rating, 0), 5) * 20}%`;
-
-  return (
-    <div className="flex items-center gap-1.5" aria-label={`Rated ${rating.toFixed(1)} out of 5`}>
-      <span>{rating.toFixed(1)}</span>
-      <span className="relative flex text-white/35" aria-hidden="true">
-        {Array.from({ length: 5 }, (_, index) => (
-          <Star key={index} className="size-3.5" />
-        ))}
-        <span
-          className="absolute inset-y-0 left-0 flex overflow-hidden text-amber-300"
-          style={{ width: starFill }}
-        >
-          {Array.from({ length: 5 }, (_, index) => (
-            <Star key={index} className="size-3.5 shrink-0 fill-current" />
-          ))}
-        </span>
-      </span>
-    </div>
-  );
 }
 
 function Metric({ value, label }: { value: string; label: string }) {
