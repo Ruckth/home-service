@@ -577,8 +577,8 @@ function CatalogView({
           ) : null}
         </div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredPlaces.map((place) => (
-            <PlaceCard key={place.slug} place={place} />
+          {filteredPlaces.map((place, index) => (
+            <PlaceCard key={place.slug} place={place} priority={index === 0} />
           ))}
           {filteredPlaces.length === 0 ? (
             <Card className="p-6 text-center md:col-span-2 xl:col-span-3">

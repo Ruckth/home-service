@@ -35,13 +35,20 @@ export function RatingStars({ rating }: { rating: number }) {
 
 // Reusable catalog business card for a service place: cover image, category
 // eyebrow, area, and a star rating summary when reviews exist.
-export function PlaceCard({ place }: { place: Place }) {
+export function PlaceCard({
+  place,
+  priority = false,
+}: {
+  place: Place;
+  priority?: boolean;
+}) {
   const rating = placeAverageRating(place);
 
   return (
     <ImageDescriptionCard
       imageUrl={place.coverImageUrl}
       imageAlt={`${place.name} service work`}
+      priority={priority}
       title={place.name}
       href={`/places/${place.slug}`}
       linkLabel={`Open ${place.name}`}
