@@ -1947,6 +1947,14 @@ export const submitInternalReview = mutation({
       status: "submitted",
       submittedAt: Date.now(),
     });
+    if (args.rating >= 4) {
+      // Record that an eligible public-review invitation was actually shown
+      // (funnel truth for Phase 5); the posted review is never inferred.
+      const updated = await ctx.db.get(review._id);
+      if (updated && (await resolveReviewInvitation(ctx, updated))) {
+        await ctx.db.patch(review._id, { destinationInvitedAt: Date.now() });
+      }
+    }
     if (args.rating <= 3) {
       // A review has at most a handful of cases ever opened against it, so
       // scoping by the reviewId index and checking status in memory stays

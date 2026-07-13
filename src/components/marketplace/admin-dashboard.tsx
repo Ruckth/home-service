@@ -148,6 +148,43 @@ function RecoveryOutcomeControl({
   );
 }
 
+type RateShape = { numerator: number; denominator: number; rate: number | null };
+
+type PassportReportData = {
+  report: {
+    assetCoverage: RateShape & { drilldown: { uncoveredJobIds: string[] } };
+    carePlans: {
+      treatment: { drafted: number; sent: number; converted: number; conversion: RateShape };
+      control: { drafted: number; sent: number; converted: number; conversion: RateShape };
+      genericReminderConversion: RateShape;
+    };
+    recovery: {
+      opened: number;
+      ownedRate: RateShape;
+      firstResponseWithinSla: RateShape;
+      resolvedWithCode: RateShape;
+      outcomeChecksDue: number;
+    };
+    reviewFunnel: {
+      requested: number;
+      submitted: number;
+      positive: number;
+      destinationInvited: number;
+      destinationClicked: number;
+    };
+  };
+  reconciliation: {
+    reconciled: boolean;
+    rows: Array<{ metric: string; primary: number; secondary: number; reconciled: boolean }>;
+  };
+};
+
+function formatRate(rate: RateShape) {
+  return rate.rate === null
+    ? "–"
+    : `${Math.round(rate.rate * 100)}% (${rate.numerator}/${rate.denominator})`;
+}
+
 type CareDuePlan = {
   id: string;
   status: string;
@@ -227,6 +264,10 @@ export function AdminDashboard() {
     api.assetCarePlans.listDemoCareDue,
     convexReady ? {} : "skip"
   ) as CareDueData | null | undefined;
+  const passportReport = useQuery(
+    api.passportReporting.getDemoPassportReport,
+    convexReady ? {} : "skip"
+  ) as PassportReportData | null | undefined;
   const demoCarePlanAction = useMutation(api.assetCarePlans.demoCarePlanAction);
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("");
@@ -347,6 +388,66 @@ export function AdminDashboard() {
 
         <FunnelStrip dashboard={dashboard} />
         <KpiGrid dashboard={dashboard} />
+
+        {passportReport ? (
+          <Card className="mt-6 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HeartPulse className="size-4" />
+                <h2 className="font-semibold">Passport pilot report</h2>
+              </div>
+              <Badge
+                variant={passportReport.reconciliation.reconciled ? "default" : "destructive"}
+              >
+                {passportReport.reconciliation.reconciled
+                  ? "Metrics reconcile"
+                  : `${passportReport.reconciliation.rows.filter((r) => !r.reconciled).length} reconciliation issues`}
+              </Badge>
+            </div>
+            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Asset history coverage</p>
+                <p className="mt-1 font-medium">
+                  {formatRate(passportReport.report.assetCoverage)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Completed jobs with an asset attached (target ≥80%)
+                </p>
+              </div>
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Care conversion (treatment)</p>
+                <p className="mt-1 font-medium">
+                  {formatRate(passportReport.report.carePlans.treatment.conversion)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Generic reminder: {formatRate(passportReport.report.carePlans.genericReminderConversion)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Recovery SLA</p>
+                <p className="mt-1 font-medium">
+                  {formatRate(passportReport.report.recovery.firstResponseWithinSla)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Owned: {formatRate(passportReport.report.recovery.ownedRate)} ·
+                  outcome checks due: {passportReport.report.recovery.outcomeChecksDue}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Review funnel</p>
+                <p className="mt-1 font-medium">
+                  {passportReport.report.reviewFunnel.requested} →{" "}
+                  {passportReport.report.reviewFunnel.submitted} →{" "}
+                  {passportReport.report.reviewFunnel.destinationInvited} →{" "}
+                  {passportReport.report.reviewFunnel.destinationClicked}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  requested → submitted → invited → clicked (posted is never inferred)
+                </p>
+              </div>
+            </div>
+          </Card>
+        ) : null}
 
         <MobileSectionNav />
 
