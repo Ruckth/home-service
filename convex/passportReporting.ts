@@ -140,6 +140,17 @@ async function buildPassportReport(
   const respondedInSla = responded.filter(
     (row) => row.responseDueAt && row.firstRespondedAt! <= row.responseDueAt
   );
+  // SLA denominator covers every case whose deadline has been decided: those
+  // that got a first response, plus open cases already past their deadline
+  // without one. A breached-but-unresponded case must drag the rate down, not
+  // hide in the drill-down.
+  const overdueUnresponded = casesInWindow.filter(
+    (row) =>
+      !row.firstRespondedAt &&
+      row.responseDueAt !== undefined &&
+      row.responseDueAt < Date.now()
+  );
+  const slaEvaluable = responded.length + overdueUnresponded.length;
   const resolved = casesInWindow.filter((row) => row.status === "resolved");
   const resolvedWithCode = resolved.filter((row) => row.resolutionCode);
   const outcomesDue = resolved.filter(
@@ -199,7 +210,7 @@ async function buildPassportReport(
     recovery: {
       opened: casesInWindow.length,
       ownedRate: rateMetric(owned.length, casesInWindow.length),
-      firstResponseWithinSla: rateMetric(respondedInSla.length, responded.length),
+      firstResponseWithinSla: rateMetric(respondedInSla.length, slaEvaluable),
       medianTimeToFirstResponseMs: median(
         responded.map((row) => row.firstRespondedAt! - row.createdAt)
       ),
@@ -243,6 +254,11 @@ async function buildPassportReconciliation(ctx: QueryCtx, placeId: Id<"places">)
     .query("notifications")
     .withIndex("by_place", (q) => q.eq("placeId", placeId))
     .take(SCAN_LIMIT);
+  // A truncated read cannot certify anything: surface it as a failing row so
+  // `reconciled: true` is only ever reported for a complete dataset.
+  const truncated =
+    notifications.length >= SCAN_LIMIT ||
+    Object.values(d).some((rows) => rows.length >= SCAN_LIMIT);
 
   // Care reminders: plans that claim "sent" vs ledger rows vs actual queued
   // messages. One plan may have at most one automation run and one message.
@@ -252,6 +268,17 @@ async function buildPassportReconciliation(ctx: QueryCtx, placeId: Id<"places">)
   const careNotifications = notifications.filter(
     (row) => row.type === "asset_care_reminder"
   );
+  // Exact run→message linkage: every ledger row that claims "sent" must point
+  // at a notification that still exists and was not cancelled or skipped.
+  let sentRunsWithLiveMessage = 0;
+  for (const run of sentCareRuns) {
+    const linked = run.notificationId
+      ? await ctx.db.get(run.notificationId)
+      : null;
+    if (linked && !["cancelled", "skipped"].includes(linked.status)) {
+      sentRunsWithLiveMessage += 1;
+    }
+  }
   const duplicateCareMessages = Object.values(
     careNotifications.reduce<Record<string, number>>((acc, row) => {
       const key = (row.carePlanId as string | undefined) ?? row._id;
@@ -304,12 +331,21 @@ async function buildPassportReconciliation(ctx: QueryCtx, placeId: Id<"places">)
       reconciled: sentPlans.length === sentCareRuns.length,
     },
     {
-      metric: "care_reminder_messages",
-      primary: careNotifications.filter((row) => row.status !== "cancelled").length,
-      secondary: sentCareRuns.length,
+      metric: "care_runs_linked_to_live_messages",
+      primary: sentCareRuns.length,
+      secondary: sentRunsWithLiveMessage,
+      reconciled: sentCareRuns.length === sentRunsWithLiveMessage,
+    },
+    {
+      metric: "care_messages_without_sent_run",
+      primary: careNotifications.filter(
+        (row) => !["cancelled", "skipped"].includes(row.status)
+      ).length,
+      secondary: sentRunsWithLiveMessage,
       reconciled:
-        careNotifications.filter((row) => row.status !== "cancelled").length <=
-        sentCareRuns.length,
+        careNotifications.filter(
+          (row) => !["cancelled", "skipped"].includes(row.status)
+        ).length === sentRunsWithLiveMessage,
     },
     {
       metric: "duplicate_care_messages_per_plan",
@@ -347,8 +383,18 @@ async function buildPassportReconciliation(ctx: QueryCtx, placeId: Id<"places">)
       secondary: 0,
       reconciled: doubleMessagedBookings === 0,
     },
+    {
+      metric: "data_completeness",
+      primary: truncated ? 1 : 0,
+      secondary: 0,
+      reconciled: !truncated,
+    },
   ];
-  return { rows, reconciled: rows.every((row) => row.reconciled) };
+  return {
+    rows,
+    reconciled: rows.every((row) => row.reconciled),
+    dataComplete: !truncated,
+  };
 }
 
 function validateWindow(from: number, to: number) {

@@ -314,6 +314,45 @@ describe("passport reporting", () => {
       dirty.rows.find((row) => row.metric === "resolved_cases_without_code")!
         .reconciled
     ).toBe(false);
+    expect(clean.dataComplete).toBe(true);
+  });
+
+  test("overdue unresponded cases drag the SLA rate down instead of hiding", async () => {
+    const t = convexTest(schema, modules);
+    const placeId = await seedPlace(t, "report-sla");
+    const owner = await ownerOf(t, placeId, "owner-report-sla");
+    const fx = await seedReportFixture(t, placeId);
+
+    // Case 1: responded within SLA. Case 2: past deadline, no response.
+    const first = await owner.mutation(api.retention.recordSatisfactionFeedback, {
+      placeId,
+      bookingId: fx.coveredBookingId,
+      rating: 2,
+    });
+    await owner.mutation(api.serviceRecovery.recordRecoveryResponse, {
+      placeId,
+      caseId: first.caseId!,
+    });
+    const second = await owner.mutation(
+      api.retention.recordSatisfactionFeedback,
+      { placeId, bookingId: fx.uncoveredBookingId, rating: 1 }
+    );
+    await t.run(async (ctx) =>
+      ctx.db.patch(second.caseId!, { responseDueAt: Date.now() - 1000 })
+    );
+
+    const report = await owner.query(api.passportReporting.getPassportReport, {
+      placeId,
+      from: Date.now() - 60 * DAY,
+      to: Date.now(),
+    });
+    expect(report.recovery.firstResponseWithinSla).toMatchObject({
+      numerator: 1,
+      denominator: 2,
+    });
+    expect(report.recovery.drilldown.slaBreachedCaseIds).toContain(
+      second.caseId
+    );
   });
 
   test("report access requires reports.read and a valid window", async () => {

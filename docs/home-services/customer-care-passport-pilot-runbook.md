@@ -27,9 +27,19 @@ in [the Phase 0 contract](./customer-care-passport-phase-0-contract.md).
 
 ## Weekly pilot checks (owner or ops)
 
-1. Open `/admin` → **Passport pilot report** card. The reconciliation badge
-   must read "Metrics reconcile". Any red row maps to
-   `passportReporting.reconcilePassport` output:
+> Surfaces: the `/admin` console (Care due queue + Passport pilot report
+> card) is the **unauthenticated demo deployment** and always shows the
+> deterministic `demo-seed-ac` merchant. For a real pilot merchant, run the
+> authorized queries with the merchant's `placeId`:
+> `passportReporting.getPassportReport` and
+> `passportReporting.reconcilePassport` (both require the `reports.read`
+> capability). The card demonstrates exactly what those queries return.
+
+1. Review the **Passport pilot report** (demo card, or the authorized
+   queries above for a live merchant). The reconciliation result must be
+   "Metrics reconcile" with `dataComplete: true` — a truncated read fails
+   the `data_completeness` row by design and certifies nothing. Any red row
+   maps to `passportReporting.reconcilePassport` output:
    - `duplicate_care_messages_per_plan` / `duplicate_automation_dedupe_keys`
      must be 0 (guardrail: 0 duplicate messages per dedupe key).
    - `resolved_cases_without_code` and `open_cases_without_owner` must be 0.
@@ -50,9 +60,10 @@ in [the Phase 0 contract](./customer-care-passport-phase-0-contract.md).
      as one blended number).
    - `recovery` — owned rate (target 100%), first response within SLA,
      median time to first response / resolution.
-   - `reviewFunnel` — requested → submitted → invited → clicked.
-     `postedReviews` is `not_tracked_by_design`; never report a posted-review
-     rate.
+   - `reviewFunnel` — requested → submitted → invited → clicked. "Invited"
+     counts invitations *offered* (eligibility confirmed at submission), not
+     screens rendered; "clicked" is the tap-through. `postedReviews` is
+     `not_tracked_by_design`; never report a posted-review rate.
 
 ## Four-week review
 
