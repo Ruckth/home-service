@@ -659,9 +659,28 @@ describe("passport closeout: demo ops path", () => {
       for (const status of ["accepted", "on_the_way", "arrived", "working"] as const) {
         await t.mutation(api.marketplace.updateJobStatus, { jobId, status });
       }
+      // The demo evidence gate: closeouts without a summary are rejected.
+      await expect(
+        t.mutation(api.marketplace.updateJobStatus, {
+          jobId,
+          status: "completed",
+          assetCloseouts: [
+            {
+              newAsset: {
+                category: "hvac_ac_unit",
+                displayName: "Bedroom AC",
+                location: "Bedroom",
+              },
+              serviceType: "AC deep clean",
+              nextCare: { choice: "default" },
+            },
+          ],
+        })
+      ).rejects.toThrow(/completion summary/i);
       await t.mutation(api.marketplace.updateJobStatus, {
         jobId,
         status: "completed",
+        completionSummary: "Deep cleaned bedroom AC, drain flushed.",
         assetCloseouts: [
           {
             newAsset: {
@@ -674,6 +693,17 @@ describe("passport closeout: demo ops path", () => {
           },
         ],
       });
+      // A replayed completed→completed call is a no-op (idempotent retry).
+      const state = await t.run(async (ctx) => ctx.db.get(jobId));
+      await t.mutation(api.marketplace.updateJobStatus, {
+        jobId,
+        status: "completed",
+        completionSummary: "replayed",
+      });
+      const after = await t.run(async (ctx) => ctx.db.get(jobId));
+      expect(after!.completedAt).toBe(state!.completedAt);
+      expect(after!.completionSummary).toBe(state!.completionSummary);
+
       const events = await t.run(async (ctx) =>
         ctx.db
           .query("assetServiceEvents")

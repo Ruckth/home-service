@@ -261,7 +261,11 @@ export async function recordJobAssetCloseouts(
     } else {
       const newAsset = closeout.newAsset!;
       const displayName = requiredText(newAsset.displayName, "Asset name");
-      dedupeKey = `closeout:${job._id}:new:${newAsset.category}:${displayName.toLowerCase()}`;
+      const location = requiredText(newAsset.location, "Asset location");
+      // Location is part of the identity so two same-named units in different
+      // rooms captured on one job are distinct, while a retried completion
+      // still dedupes exactly.
+      dedupeKey = `closeout:${job._id}:new:${newAsset.category}:${displayName.toLowerCase()}:${location.toLowerCase()}`;
     }
 
     const existingEvent = await findEventByDedupe(ctx, place._id, dedupeKey);

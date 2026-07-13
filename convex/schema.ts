@@ -655,7 +655,9 @@ export default defineSchema({
       v.literal("reschedule"),
       v.literal("cancellation"),
       // Satisfaction follow-up 24–48h after completion (Task 05).
-      v.literal("satisfaction_follow_up")
+      v.literal("satisfaction_follow_up"),
+      // Asset-specific care reminder (Passport Phase 3).
+      v.literal("asset_care_reminder")
     ),
     channel: contactChannel,
     status: v.union(
@@ -835,7 +837,10 @@ export default defineSchema({
       v.literal("satisfaction_follow_up"),
       v.literal("review_request"),
       v.literal("maintenance_reminder"),
-      v.literal("referral_invite")
+      v.literal("referral_invite"),
+      // Asset-specific care reminder (Passport Phase 3); dedupe key is
+      // `asset_care_reminder:<carePlanId>` so a plan messages at most once.
+      v.literal("asset_care_reminder")
     ),
     // Stable dedupe key, e.g. `satisfaction_follow_up:<bookingId>`.
     dedupeKey: v.string(),

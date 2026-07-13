@@ -66,10 +66,14 @@ type PassportContext = {
   }>;
 } | null;
 
+// "" means the technician has not chosen yet — completion is blocked until
+// every closeout entry carries an explicit choice (contract requirement).
+type NextCareState = NextCareChoice | "";
+
 type ExistingCloseoutState = {
   selected: boolean;
   serviceType: string;
-  nextCare: NextCareChoice;
+  nextCare: NextCareState;
   customDate: string;
 };
 
@@ -78,7 +82,7 @@ type NewAssetState = {
   displayName: string;
   location: string;
   serviceType: string;
-  nextCare: NextCareChoice;
+  nextCare: NextCareState;
   customDate: string;
 };
 
@@ -91,11 +95,11 @@ function formatEventDate(value: number) {
 
 function toCloseoutPayload(
   serviceType: string,
-  nextCare: NextCareChoice,
+  nextCare: NextCareState,
   customDate: string
 ) {
   const trimmed = serviceType.trim();
-  if (!trimmed) return null;
+  if (!trimmed || nextCare === "") return null;
   if (nextCare === "custom_date") {
     const dueAt = Date.parse(customDate);
     if (!Number.isFinite(dueAt)) return null;
@@ -155,6 +159,7 @@ export function TechJobPage({ jobId }: { jobId: string }) {
     Record<string, ExistingCloseoutState>
   >({});
   const [newAssets, setNewAssets] = useState<NewAssetState[]>([]);
+  const [closeoutSummary, setCloseoutSummary] = useState("");
   const detail = data as JobDetail | null | undefined;
 
   const passportEnabled = Boolean(passportContext?.enabled);
@@ -162,6 +167,26 @@ export function TechJobPage({ jobId }: { jobId: string }) {
     passportContext?.properties.flatMap((property) =>
       property.assets.map((asset) => ({ ...asset, propertyLabel: property.label }))
     ) ?? [];
+
+  // Every closeout entry the technician has opened must be fully specified
+  // before completion: service type + an explicit next-care choice.
+  const activeEntries = [
+    ...knownAssets
+      .filter((asset) => existingCloseouts[asset.id]?.selected)
+      .map((asset) => existingCloseouts[asset.id]!),
+    ...newAssets,
+  ];
+  const closeoutIncomplete = activeEntries.some(
+    (entry) =>
+      !toCloseoutPayload(entry.serviceType, entry.nextCare, entry.customDate) ||
+      ("displayName" in entry &&
+        (!(entry as NewAssetState).displayName.trim() ||
+          !(entry as NewAssetState).location.trim()))
+  );
+  const closeoutNeedsSummary =
+    activeEntries.length > 0 && !closeoutSummary.trim();
+  const closeoutBlocked =
+    passportEnabled && (closeoutIncomplete || closeoutNeedsSummary);
 
   function buildCloseoutPayloads() {
     const payloads: Array<Record<string, unknown>> = [];
@@ -190,12 +215,16 @@ export function TechJobPage({ jobId }: { jobId: string }) {
   async function setStatus(status: "accepted" | "on_the_way" | "arrived" | "working" | "completed") {
     if (!convexReady || !resolvedJobId) return;
     if (status === "completed" && passportEnabled) {
+      if (closeoutBlocked) return;
       const assetCloseouts = buildCloseoutPayloads();
       await updateJobStatus({
         jobId: resolvedJobId as never,
         status,
         ...(assetCloseouts.length > 0
-          ? { assetCloseouts: assetCloseouts as never }
+          ? {
+              assetCloseouts: assetCloseouts as never,
+              completionSummary: closeoutSummary.trim(),
+            }
           : {}),
       });
       return;
@@ -303,7 +332,8 @@ export function TechJobPage({ jobId }: { jobId: string }) {
               {statusActions.map((action, index) => {
                 const isCurrent = action.status === job.status;
                 const isNext = index === currentStatusIndex + 1;
-                const isBlockedComplete = action.status === "completed" && !photoReady;
+                const isBlockedComplete =
+                  action.status === "completed" && (!photoReady || closeoutBlocked);
                 return (
                   <Button
                     key={action.status}
@@ -440,7 +470,7 @@ export function TechJobPage({ jobId }: { jobId: string }) {
                                 serviceType:
                                   prev[asset.id]?.serviceType ??
                                   (item?.title || booking?.inputSummary || ""),
-                                nextCare: prev[asset.id]?.nextCare ?? "default",
+                                nextCare: prev[asset.id]?.nextCare ?? "",
                                 customDate: prev[asset.id]?.customDate ?? "",
                               },
                             }))
@@ -554,7 +584,7 @@ export function TechJobPage({ jobId }: { jobId: string }) {
                         displayName: "",
                         location: "",
                         serviceType: item?.title || booking?.inputSummary || "",
-                        nextCare: "default",
+                        nextCare: "",
                         customDate: "",
                       },
                     ])
@@ -563,6 +593,28 @@ export function TechJobPage({ jobId }: { jobId: string }) {
                   <Plus />
                   Add asset
                 </Button>
+
+                {activeEntries.length > 0 ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="closeout-summary" className="text-xs">
+                      Completion summary (kept as service evidence)
+                    </Label>
+                    <Textarea
+                      id="closeout-summary"
+                      value={closeoutSummary}
+                      onChange={(event) => setCloseoutSummary(event.target.value)}
+                      placeholder="What was done, condition found, parts used…"
+                    />
+                  </div>
+                ) : null}
+                {closeoutBlocked ? (
+                  <p className="rounded-lg bg-muted/40 p-3 text-xs leading-5 text-muted-foreground">
+                    Before completing: every serviced asset needs a service
+                    type and an explicit next-care choice (default cadence,
+                    custom date, or no follow-up)
+                    {closeoutNeedsSummary ? ", plus a completion summary" : ""}.
+                  </p>
+                ) : null}
               </div>
             </Card>
           ) : null}
@@ -646,7 +698,7 @@ function CloseoutFields({
 }: {
   idPrefix: string;
   serviceType: string;
-  nextCare: NextCareChoice;
+  nextCare: NextCareState;
   customDate: string;
   onChange: (patch: Partial<Pick<ExistingCloseoutState, "serviceType" | "nextCare" | "customDate">>) => void;
 }) {
@@ -671,8 +723,11 @@ function CloseoutFields({
           id={`${idPrefix}-care`}
           className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
           value={nextCare}
-          onChange={(event) => onChange({ nextCare: event.target.value as NextCareChoice })}
+          onChange={(event) => onChange({ nextCare: event.target.value as NextCareState })}
         >
+          <option value="" disabled>
+            Choose next care…
+          </option>
           <option value="default">Default cadence</option>
           <option value="custom_date">Custom date</option>
           <option value="no_follow_up">No follow-up</option>

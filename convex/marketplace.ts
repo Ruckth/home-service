@@ -1582,11 +1582,17 @@ export const updateJobStatus = mutation({
     afterPhotoUrl: v.optional(v.string()),
     // Passport closeout (Phase 2): recorded atomically with the completion.
     assetCloseouts: v.optional(v.array(assetCloseoutArg)),
+    completionSummary: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     requireUnauthenticatedOpsEnabled();
     const job = await ctx.db.get(args.jobId);
     if (!job) throw new Error("Job not found.");
+    // A retried completion is a no-op: completedAt and the recorded asset
+    // history must never be rewritten by a second click or a replayed call.
+    if (args.status === "completed" && job.status === "completed") {
+      return args.jobId;
+    }
     // Workflow guard: jobs move forward through the status order (or cancel).
     // Same-status updates are allowed so photo uploads during "working" work.
     assertJobTransition(job.status, args.status);
@@ -1611,8 +1617,25 @@ export const updateJobStatus = mutation({
       if (beforePhotos.length === 0 || afterPhotos.length === 0) {
         throw new Error("Before and after photos are required before completion.");
       }
+      // Passport evidence gate: closeouts require the completion summary the
+      // asset event will preserve as work-performed evidence.
+      if (
+        args.assetCloseouts &&
+        args.assetCloseouts.length > 0 &&
+        !(args.completionSummary?.trim() || job.completionSummary)
+      ) {
+        throw new Error(
+          "A completion summary is required when recording serviced assets."
+        );
+      }
       patch.completedAt = Date.now();
       patch.customerSignoff = true;
+      if (args.completionSummary?.trim()) {
+        patch.completionSummary = args.completionSummary.trim();
+      }
+      // The demo console displays the checklist as fully done once completed;
+      // persist that so downstream consumers see consistent evidence.
+      patch.checklistDone = job.checklist.map((_, index) => index);
       await ctx.db.patch(job.bookingId, { status: "completed" });
     }
     await ctx.db.patch(args.jobId, patch);
