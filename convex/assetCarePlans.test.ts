@@ -423,6 +423,12 @@ describe("asset care plans: lifecycle + dashboard", () => {
     expect(state.plan!.status).toBe("paused");
     expect(state.cases).toHaveLength(1);
     expect(state.cases[0]!).toMatchObject({ type: "callback", status: "open" });
+    // Callback cases go through the shared Phase 4 opening path: owner +
+    // first-response deadline assigned immediately.
+    expect(state.cases[0]!.ownerUserId).toBeTruthy();
+    expect(state.cases[0]!.responseDueAt).toBeGreaterThan(
+      state.cases[0]!.createdAt
+    );
   });
 
   test("care due listing requires reports access and returns buckets", async () => {

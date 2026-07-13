@@ -14,6 +14,7 @@ import { requireUnauthenticatedOpsEnabled } from "./demoOps";
 import { queueNotification } from "./marketplace";
 import { AuthorizationError, requireMembership } from "./permissions";
 import { nextDeliverableTime } from "./quietHours";
+import { openRecoveryCase } from "./serviceRecovery";
 
 // Phase 3: asset care plans become actionable. Scheduling activates a draft
 // plan (with an editable due date), the cron sweep delivers at most one
@@ -391,17 +392,17 @@ async function lifecycleCore(
     }
     const asset = await ctx.db.get(plan.assetId);
     const booking = await planBooking(ctx, plan);
-    await ctx.db.insert("customerServiceCases", {
+    // Shared opening path (Phase 4): owner + response deadline assigned.
+    await openRecoveryCase(ctx, {
       placeId: plan.placeId,
       contactId: plan.contactId,
       bookingId: booking?._id,
       type: "callback",
       priority: "normal",
-      status: "open",
       summary:
         note?.trim() ||
         `Care callback: ${plan.serviceLabel ?? "routine care"} for ${asset?.displayName ?? "asset"}`,
-      createdAt: now,
+      actor,
     });
     await ctx.db.patch(plan._id, { status: "paused", updatedAt: now });
     await cancelQueuedCareNotifications(ctx, plan);

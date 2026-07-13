@@ -21,6 +21,7 @@ import type * as notificationQueue from "../notificationQueue.js";
 import type * as notifications from "../notifications.js";
 import type * as passportCloseout from "../passportCloseout.js";
 import type * as passportCloseoutArgs from "../passportCloseoutArgs.js";
+import type * as passportReporting from "../passportReporting.js";
 import type * as permissions from "../permissions.js";
 import type * as quietHours from "../quietHours.js";
 import type * as reporting from "../reporting.js";
@@ -50,6 +51,7 @@ declare const fullApi: ApiFromModules<{
   notifications: typeof notifications;
   passportCloseout: typeof passportCloseout;
   passportCloseoutArgs: typeof passportCloseoutArgs;
+  passportReporting: typeof passportReporting;
   permissions: typeof permissions;
   quietHours: typeof quietHours;
   reporting: typeof reporting;

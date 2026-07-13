@@ -63,7 +63,12 @@ export function nextBusinessDayDue(from: number): number {
 
 type Ctx = QueryCtx | MutationCtx;
 
-// The workspace owner is the default accountable person for recovery.
+// The workspace owner is the default accountable person for recovery; if no
+// owner membership exists yet, any active member is better than nobody.
+// Case creation itself never fails on a missing owner — a customer complaint
+// must not be dropped because the merchant has not finished workspace setup —
+// but unowned cases are surfaced by the queue counts and the reconciliation
+// row `open_cases_without_owner`.
 async function defaultCaseOwner(
   ctx: Ctx,
   placeId: Id<"places">
@@ -72,10 +77,10 @@ async function defaultCaseOwner(
     .query("memberships")
     .withIndex("by_place", (q) => q.eq("placeId", placeId))
     .collect();
-  const owner = memberships.find(
-    (m) => m.role === "owner" && m.status === "active"
-  );
-  return owner?.userId;
+  const active = memberships.filter((m) => m.status === "active");
+  const owner = active.find((m) => m.role === "owner");
+  const fallback = active.find((m) => m.role === "dispatcher") ?? active[0];
+  return (owner ?? fallback)?.userId;
 }
 
 // Shared case-opening path used by every negative-feedback entry point, so a

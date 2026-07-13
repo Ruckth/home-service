@@ -456,5 +456,19 @@ describe("service recovery: public-review safeguards", () => {
     expect(cases).toHaveLength(1);
     expect(cases[0]!.ownerUserId).toBeTruthy();
     expect(cases[0]!.responseDueAt).toBeTruthy();
+
+    // An ineligible review (low score) can never record a destination click.
+    const clicked = await t.mutation(
+      api.marketplace.trackReviewDestinationClick,
+      { token: reviewToken }
+    );
+    expect(clicked).toBeNull();
+    const review = await t.run(async (ctx) =>
+      ctx.db
+        .query("reviews")
+        .withIndex("by_token", (q) => q.eq("token", reviewToken))
+        .first()
+    );
+    expect(review!.destinationClickedAt).toBeUndefined();
   });
 });

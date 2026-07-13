@@ -3,6 +3,7 @@ import {
   mutation,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -1868,6 +1869,30 @@ async function ensurePostPaymentRecords(
   });
 }
 
+// Public-review invitation eligibility (Passport Phase 4): only after a 4–5
+// star internal submission, with a configured destination, and never while a
+// recovery case for the booking is open. Shared by the read and the
+// click-tracking paths so neither can drift.
+async function resolveReviewInvitation(
+  ctx: QueryCtx | MutationCtx,
+  review: Doc<"reviews">
+): Promise<{ label: string; url: string } | null> {
+  if (review.status !== "submitted" || (review.rating ?? 0) < 4) return null;
+  if (
+    review.bookingId &&
+    (await hasOpenRecoveryCaseForBooking(ctx, review.bookingId))
+  ) {
+    return null;
+  }
+  const settings = await resolveCustomerCarePassportSettings(
+    ctx,
+    review.placeId
+  );
+  return settings.enabled && settings.reviewDestination
+    ? settings.reviewDestination
+    : null;
+}
+
 export const getReviewByToken = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
@@ -1877,31 +1902,14 @@ export const getReviewByToken = query({
       .first();
     if (!review) return null;
     const place = await ctx.db.get(review.placeId);
-
-    // Public-review invitation (Passport Phase 4): shown only after a 4–5
-    // star internal submission, with a configured destination, and never
-    // while a recovery case for the booking is open.
-    let publicReviewInvitation: { label: string; url: string } | null = null;
-    if (
-      review.status === "submitted" &&
-      (review.rating ?? 0) >= 4 &&
-      (!review.bookingId ||
-        !(await hasOpenRecoveryCaseForBooking(ctx, review.bookingId)))
-    ) {
-      const settings = await resolveCustomerCarePassportSettings(
-        ctx,
-        review.placeId
-      );
-      if (settings.enabled && settings.reviewDestination) {
-        publicReviewInvitation = settings.reviewDestination;
-      }
-    }
+    const publicReviewInvitation = await resolveReviewInvitation(ctx, review);
     return { review, place, publicReviewInvitation };
   },
 });
 
 // Track that the customer tapped through to the public review destination.
-// This records the click only — a posted public review is never inferred.
+// This records the click only — a posted public review is never inferred —
+// and only for a review that is actually eligible for an invitation.
 export const trackReviewDestinationClick = mutation({
   args: { token: v.string() },
   handler: async (ctx, args) => {
@@ -1910,6 +1918,7 @@ export const trackReviewDestinationClick = mutation({
       .withIndex("by_token", (q) => q.eq("token", args.token))
       .first();
     if (!review) return null;
+    if (!(await resolveReviewInvitation(ctx, review))) return null;
     if (!review.destinationClickedAt) {
       await ctx.db.patch(review._id, { destinationClickedAt: Date.now() });
     }

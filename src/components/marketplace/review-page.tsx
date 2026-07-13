@@ -126,16 +126,6 @@ export function ReviewPage({ token }: { token: string }) {
                         Continue to {detail.publicReviewInvitation.label}
                       </a>
                     </Button>
-                  ) : detail?.place?.facebookUrl ? (
-                    <Button asChild variant="outline" className="mt-3 w-full">
-                      <a
-                        href={detail.place.facebookUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Continue to Facebook
-                      </a>
-                    </Button>
                   ) : null}
                 </div>
               ) : null}
