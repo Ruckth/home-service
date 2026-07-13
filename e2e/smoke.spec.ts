@@ -177,4 +177,27 @@ test.describe("merchant routes", () => {
     await expectNoErrorOverlay(page);
     expect(errors, errors.join("\n")).toHaveLength(0);
   });
+
+  test("seeded Care due queue and pilot report render on the dashboard", async ({
+    page,
+  }) => {
+    test.skip(
+      !process.env.NEXT_PUBLIC_CONVEX_URL,
+      "requires a seeded Convex deployment (NEXT_PUBLIC_CONVEX_URL not configured)"
+    );
+    const errors = trackPageErrors(page);
+    await page.goto("/admin");
+    // Phase 3: the seeded overdue AC care plan appears in the Care due queue.
+    await expect(page.getByText(/^care due$/i).first()).toBeVisible();
+    await expect(
+      page.getByText(/ac deep clean — master bedroom ac/i).first()
+    ).toBeVisible();
+    // Phase 5: the pilot report card with its reconciliation badge.
+    await expect(
+      page.getByRole("heading", { name: /passport pilot report/i })
+    ).toBeVisible();
+    await expect(page.getByText(/metrics reconcile/i)).toBeVisible();
+    await expectNoErrorOverlay(page);
+    expect(errors, errors.join("\n")).toHaveLength(0);
+  });
 });
