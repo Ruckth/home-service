@@ -201,6 +201,32 @@ async function assertPropertyOwnership(
   return property;
 }
 
+
+// Phase 4: the customer header shows who owns the latest recovery case, the
+// first-response deadline, and how it was resolved — not just a risk flag.
+async function describeRecoveryCase(
+  ctx: PassportCtx,
+  latestCase: Doc<"customerServiceCases"> | null
+) {
+  if (!latestCase) return null;
+  const owner = latestCase.ownerUserId
+    ? await ctx.db.get(latestCase.ownerUserId)
+    : null;
+  return {
+    id: latestCase._id,
+    status: latestCase.status,
+    priority: latestCase.priority,
+    summary: latestCase.summary,
+    ownerName: owner?.name ?? null,
+    responseDueAt: latestCase.responseDueAt ?? null,
+    firstRespondedAt: latestCase.firstRespondedAt ?? null,
+    resolutionCode: latestCase.resolutionCode ?? null,
+    followUpNote: latestCase.followUpNote ?? null,
+    outcome: latestCase.outcome ?? null,
+    resolvedAt: latestCase.resolvedAt ?? null,
+  };
+}
+
 export const getCustomerPassport = query({
   args: { placeId: v.id("places"), contactId: v.id("contacts") },
   handler: async (ctx, args) => {
@@ -297,6 +323,7 @@ export const getCustomerPassport = query({
           latestCase && latestCase.status === "open"
             ? { level: latestCase.priority, summary: latestCase.summary }
             : null,
+        recovery: await describeRecoveryCase(ctx, latestCase ?? null),
         completedJobCount: jobs.filter((job) => job?.status === "completed").length,
         lifetimePaidSpend: paymentRows
           .filter((row) => row.status === "paid")
@@ -484,6 +511,7 @@ export const getDemoCustomerPassport = query({
           cases[0]?.status === "open"
             ? { level: cases[0].priority, summary: cases[0].summary }
             : null,
+        recovery: await describeRecoveryCase(ctx, cases[0] ?? null),
         completedJobCount: jobs.filter((job) => job?.status === "completed").length,
         lifetimePaidSpend: paymentRows
           .filter((row) => row.status === "paid")

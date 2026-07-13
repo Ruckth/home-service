@@ -17,6 +17,11 @@ import {
   findTreatmentCarePlanForBooking,
   markBookAgainConverted,
 } from "./assetCarePlans";
+import { resolveCustomerCarePassportSettings } from "./customerCarePassport";
+import {
+  hasOpenRecoveryCaseForBooking,
+  openRecoveryCase,
+} from "./serviceRecovery";
 import { recordJobAssetCloseouts } from "./passportCloseout";
 import {
   assetCloseoutArg,
@@ -1872,7 +1877,43 @@ export const getReviewByToken = query({
       .first();
     if (!review) return null;
     const place = await ctx.db.get(review.placeId);
-    return { review, place };
+
+    // Public-review invitation (Passport Phase 4): shown only after a 4–5
+    // star internal submission, with a configured destination, and never
+    // while a recovery case for the booking is open.
+    let publicReviewInvitation: { label: string; url: string } | null = null;
+    if (
+      review.status === "submitted" &&
+      (review.rating ?? 0) >= 4 &&
+      (!review.bookingId ||
+        !(await hasOpenRecoveryCaseForBooking(ctx, review.bookingId)))
+    ) {
+      const settings = await resolveCustomerCarePassportSettings(
+        ctx,
+        review.placeId
+      );
+      if (settings.enabled && settings.reviewDestination) {
+        publicReviewInvitation = settings.reviewDestination;
+      }
+    }
+    return { review, place, publicReviewInvitation };
+  },
+});
+
+// Track that the customer tapped through to the public review destination.
+// This records the click only — a posted public review is never inferred.
+export const trackReviewDestinationClick = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const review = await ctx.db
+      .query("reviews")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+    if (!review) return null;
+    if (!review.destinationClickedAt) {
+      await ctx.db.patch(review._id, { destinationClickedAt: Date.now() });
+    }
+    return review._id;
   },
 });
 
@@ -1907,16 +1948,17 @@ export const submitInternalReview = mutation({
         .collect();
       const existingCase = casesForReview.find((c) => c.status === "open");
       if (!existingCase) {
-        await ctx.db.insert("customerServiceCases", {
+        // Shared opening path (Phase 4): owner + response deadline set
+        // immediately, audited.
+        await openRecoveryCase(ctx, {
           placeId: review.placeId,
           contactId: review.contactId,
           bookingId: review.bookingId,
           reviewId: review._id,
           type: "bad_review",
           priority: "high",
-          status: "open",
           summary: `Low review score: ${args.rating}/5`,
-          createdAt: Date.now(),
+          actor: null,
         });
       }
     }
@@ -1941,17 +1983,9 @@ export const updateRetentionReminderStatus = mutation({
   },
 });
 
-export const resolveCustomerServiceCase = mutation({
-  args: { caseId: v.id("customerServiceCases") },
-  handler: async (ctx, args) => {
-    requireUnauthenticatedOpsEnabled();
-    await ctx.db.patch(args.caseId, {
-      status: "resolved",
-      resolvedAt: Date.now(),
-    });
-    return args.caseId;
-  },
-});
+// NOTE: the old code-less resolveCustomerServiceCase demo mutation was
+// removed in Phase 4 — a recovery case cannot become resolved without a
+// resolution code. Use serviceRecovery.demoRecoveryCaseAction instead.
 
 export const getBookAgainByToken = query({
   args: { token: v.string() },

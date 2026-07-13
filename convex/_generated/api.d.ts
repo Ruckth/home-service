@@ -26,6 +26,7 @@ import type * as quietHours from "../quietHours.js";
 import type * as reporting from "../reporting.js";
 import type * as retention from "../retention.js";
 import type * as scheduling from "../scheduling.js";
+import type * as serviceRecovery from "../serviceRecovery.js";
 import type * as seed from "../seed.js";
 import type * as workspace from "../workspace.js";
 
@@ -54,6 +55,7 @@ declare const fullApi: ApiFromModules<{
   reporting: typeof reporting;
   retention: typeof retention;
   scheduling: typeof scheduling;
+  serviceRecovery: typeof serviceRecovery;
   seed: typeof seed;
   workspace: typeof workspace;
 }>;

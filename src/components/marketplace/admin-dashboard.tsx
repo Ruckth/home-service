@@ -55,6 +55,99 @@ import {
 } from "@/components/marketplace/admin/dashboard-data";
 import type { DashboardData, OpsActions } from "@/components/marketplace/admin/types";
 
+const RESOLUTION_OPTIONS = [
+  { value: "apology", label: "Apology" },
+  { value: "redo_visit", label: "Redo visit" },
+  { value: "partial_refund", label: "Partial refund" },
+  { value: "full_refund", label: "Full refund" },
+  { value: "goodwill_credit", label: "Goodwill credit" },
+  { value: "no_fault_found", label: "No fault found" },
+  { value: "customer_unreachable", label: "Customer unreachable" },
+  { value: "escalated", label: "Escalated" },
+] as const;
+
+const OUTCOME_OPTIONS = [
+  { value: "resolved", label: "Resolved" },
+  { value: "no_response", label: "No response" },
+  { value: "rebooked", label: "Rebooked" },
+  { value: "refunded", label: "Refunded" },
+  { value: "escalated", label: "Escalated" },
+] as const;
+
+function RecoveryResolveControl({
+  disabled,
+  onResolve,
+}: {
+  disabled: boolean;
+  onResolve: (code: string) => void;
+}) {
+  const [code, setCode] = useState("");
+  return (
+    <span className="flex items-center gap-1">
+      <select
+        aria-label="Resolution code"
+        className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+        value={code}
+        onChange={(event) => setCode(event.target.value)}
+      >
+        <option value="" disabled>
+          Resolution…
+        </option>
+        {RESOLUTION_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled || !code}
+        onClick={() => onResolve(code)}
+      >
+        Resolve
+      </Button>
+    </span>
+  );
+}
+
+function RecoveryOutcomeControl({
+  disabled,
+  onRecord,
+}: {
+  disabled: boolean;
+  onRecord: (outcome: string) => void;
+}) {
+  const [outcome, setOutcome] = useState("");
+  return (
+    <span className="flex items-center gap-1">
+      <select
+        aria-label="7-day outcome"
+        className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+        value={outcome}
+        onChange={(event) => setOutcome(event.target.value)}
+      >
+        <option value="" disabled>
+          Outcome…
+        </option>
+        {OUTCOME_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled || !outcome}
+        onClick={() => onRecord(outcome)}
+      >
+        Record
+      </Button>
+    </span>
+  );
+}
+
 type CareDuePlan = {
   id: string;
   status: string;
@@ -127,8 +220,8 @@ export function AdminDashboard() {
   const updateRetentionReminderStatus = useMutation(
     api.marketplace.updateRetentionReminderStatus
   );
-  const resolveCustomerServiceCase = useMutation(
-    api.marketplace.resolveCustomerServiceCase
+  const demoRecoveryCaseAction = useMutation(
+    api.serviceRecovery.demoRecoveryCaseAction
   );
   const careDue = useQuery(
     api.assetCarePlans.listDemoCareDue,
@@ -565,38 +658,102 @@ export function AdminDashboard() {
             icon={<MessageSquare />}
             title="Customer service"
             empty="No open cases."
-            nextAction="Low internal reviews will create recovery cases."
-            rows={dashboard.cases.map((item) => ({
-              id: item._id,
-              title: item.summary,
-              meta: "service recovery",
-              status: item.status,
-              priority: item.status === "open" ? "high" : "low",
-              action:
-                item.status === "open" ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!convexReady || ops.rowStates[item._id] === "saving"}
-                      onClick={() =>
-                        ops.runAction(
-                          item._id,
-                          "case_resolved",
-                          () =>
-                            resolveCustomerServiceCase({
-                              caseId: item._id as never,
-                            }),
-                          item.summary
-                        )
-                      }
-                    >
-                      Resolve
-                    </Button>
-                    <ActionFeedback state={ops.rowStates[item._id]} />
-                  </div>
-                ) : undefined,
-            }))}
+            nextAction="Low internal reviews open owned recovery cases; respond within one business day and resolve with a code."
+            rows={dashboard.cases.map((item) => {
+              const responseOverdue =
+                item.status === "open" &&
+                !item.firstRespondedAt &&
+                typeof item.responseDueAt === "number" &&
+                item.responseDueAt < now;
+              const outcomeDue =
+                item.status === "resolved" &&
+                !item.outcome &&
+                typeof item.outcomeCheckAt === "number" &&
+                item.outcomeCheckAt <= now;
+              const metaParts = [
+                item.status === "open" && item.responseDueAt
+                  ? item.firstRespondedAt
+                    ? "responded"
+                    : `respond by ${new Date(item.responseDueAt).toLocaleString("en-GB")}`
+                  : null,
+                responseOverdue ? "SLA overdue" : null,
+                item.resolutionCode ? `resolved: ${item.resolutionCode}` : null,
+                item.outcome ? `outcome: ${item.outcome}` : outcomeDue ? "7-day outcome check due" : null,
+              ].filter(Boolean);
+              return {
+                id: item._id,
+                title: item.summary,
+                meta: metaParts.length > 0 ? metaParts.join(" · ") : "service recovery",
+                status: item.status,
+                priority:
+                  item.status === "open" || outcomeDue
+                    ? ("high" as const)
+                    : ("low" as const),
+                action:
+                  item.status === "open" ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!item.firstRespondedAt ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!convexReady || ops.rowStates[item._id] === "saving"}
+                          onClick={() =>
+                            ops.runAction(
+                              item._id,
+                              "case_responded",
+                              () =>
+                                demoRecoveryCaseAction({
+                                  caseId: item._id as never,
+                                  action: "respond",
+                                }),
+                              item.summary
+                            )
+                          }
+                        >
+                          Mark responded
+                        </Button>
+                      ) : null}
+                      <RecoveryResolveControl
+                        disabled={!convexReady || ops.rowStates[item._id] === "saving"}
+                        onResolve={(code) =>
+                          ops.runAction(
+                            item._id,
+                            "case_resolved",
+                            () =>
+                              demoRecoveryCaseAction({
+                                caseId: item._id as never,
+                                action: "resolve",
+                                resolutionCode: code as never,
+                              }),
+                            item.summary
+                          )
+                        }
+                      />
+                      <ActionFeedback state={ops.rowStates[item._id]} />
+                    </div>
+                  ) : outcomeDue ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RecoveryOutcomeControl
+                        disabled={!convexReady || ops.rowStates[item._id] === "saving"}
+                        onRecord={(outcome) =>
+                          ops.runAction(
+                            item._id,
+                            "case_outcome",
+                            () =>
+                              demoRecoveryCaseAction({
+                                caseId: item._id as never,
+                                action: "outcome",
+                                outcome: outcome as never,
+                              }),
+                            item.summary
+                          )
+                        }
+                      />
+                      <ActionFeedback state={ops.rowStates[item._id]} />
+                    </div>
+                  ) : undefined,
+              };
+            })}
           />
           <StagePanel
             icon={<Send />}

@@ -114,7 +114,19 @@ export type DashboardData = {
   payments: DashboardPayment[];
   reminders: DashboardReminder[];
   reviews: Array<{ _id: string; status: string; rating?: number }>;
-  cases: Array<{ _id: string; summary: string; status: string }>;
+  cases: Array<{
+    _id: string;
+    summary: string;
+    status: string;
+    // Recovery accountability (Passport Phase 4); optional so older
+    // dashboard payloads stay compatible.
+    responseDueAt?: number;
+    firstRespondedAt?: number;
+    resolutionCode?: string;
+    outcome?: string;
+    outcomeCheckAt?: number;
+    resolvedAt?: number;
+  }>;
   notifications: DashboardNotification[];
   metrics: {
     leads: number;

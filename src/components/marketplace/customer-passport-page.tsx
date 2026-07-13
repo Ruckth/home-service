@@ -157,6 +157,45 @@ export function CustomerPassportPage({ contactId }: { contactId: string }) {
               }
             />
           </div>
+
+          {passport.summary.recovery ? (
+            <div className="border-t bg-muted/30 px-5 py-3 text-sm">
+              <p className="font-medium">
+                {passport.summary.recovery.status === "open"
+                  ? "Open recovery case"
+                  : "Latest recovery case"}
+                <span className="ml-2 font-normal text-muted-foreground">
+                  {passport.summary.recovery.summary}
+                </span>
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                {[
+                  passport.summary.recovery.ownerName
+                    ? `Owner: ${passport.summary.recovery.ownerName}`
+                    : "Unassigned",
+                  passport.summary.recovery.status === "open" &&
+                  passport.summary.recovery.responseDueAt
+                    ? passport.summary.recovery.firstRespondedAt
+                      ? `first response ${formatDate(passport.summary.recovery.firstRespondedAt)}`
+                      : `respond by ${formatDate(passport.summary.recovery.responseDueAt)}`
+                    : null,
+                  passport.summary.recovery.resolutionCode
+                    ? `resolution: ${passport.summary.recovery.resolutionCode.replaceAll("_", " ")}`
+                    : null,
+                  passport.summary.recovery.outcome
+                    ? `7-day outcome: ${passport.summary.recovery.outcome.replaceAll("_", " ")}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+              {passport.summary.recovery.followUpNote ? (
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Told the customer: {passport.summary.recovery.followUpNote}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </Card>
 
         <Tabs defaultValue="assets" className="mt-6">
