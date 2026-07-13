@@ -13,6 +13,7 @@ import {
 } from "../src/lib/booking";
 import { nextDeliverableTime } from "./quietHours";
 import { requireUnauthenticatedOpsEnabled } from "./demoOps";
+import { markBookAgainConverted } from "./assetCarePlans";
 import { recordJobAssetCloseouts } from "./passportCloseout";
 import {
   assetCloseoutArg,
@@ -311,6 +312,7 @@ export async function queueNotification(
     quoteId?: Id<"quotes">;
     reminderId?: Id<"retentionReminders">;
     reviewId?: Id<"reviews">;
+    carePlanId?: Id<"assetCarePlans">;
     contactId?: Id<"contacts">;
   }
 ) {
@@ -321,6 +323,7 @@ export async function queueNotification(
     quoteId: args.quoteId,
     reminderId: args.reminderId,
     reviewId: args.reviewId,
+    carePlanId: args.carePlanId,
     contactId: args.contactId,
     type: args.type,
     channel: args.channel,
@@ -669,6 +672,9 @@ export const createBooking = mutation({
       v.literal("monthly")
     ),
     attribution: attributionArg,
+    // Present when the customer arrived through a Book Again link; links the
+    // new booking back to its care plan or generic reminder as `converted`.
+    bookAgainToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const place = await ctx.db.get(args.placeId);
@@ -785,7 +791,19 @@ export const createBooking = mutation({
       await queueBookingLifecycleNotifications(ctx, bookingDoc);
     }
 
-    return { bookingId, leadId, status, bookingModel: model };
+    // Book Again linkage: the care plan (or generic reminder) that produced
+    // this booking is marked converted; the booking itself stays an
+    // independent commercial record.
+    let bookAgainConversion: "care_plan" | "generic_reminder" | null = null;
+    if (args.bookAgainToken) {
+      bookAgainConversion = await markBookAgainConverted(ctx, {
+        token: args.bookAgainToken,
+        placeId: args.placeId,
+        bookingId,
+      });
+    }
+
+    return { bookingId, leadId, status, bookingModel: model, bookAgainConversion };
   },
 });
 
@@ -1925,6 +1943,47 @@ export const resolveCustomerServiceCase = mutation({
 export const getBookAgainByToken = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
+    // Asset care plan token (Passport Phase 3): the Book Again screen names
+    // the exact asset, its location, and the property it lives at.
+    const plan = await ctx.db
+      .query("assetCarePlans")
+      .withIndex("by_token", (q) => q.eq("bookAgainToken", args.token))
+      .first();
+    if (plan) {
+      const [place, asset, property, event] = await Promise.all([
+        ctx.db.get(plan.placeId),
+        ctx.db.get(plan.assetId),
+        ctx.db.get(plan.propertyId),
+        plan.sourceServiceEventId ? ctx.db.get(plan.sourceServiceEventId) : null,
+      ]);
+      const booking = event?.bookingId ? await ctx.db.get(event.bookingId) : null;
+      const item = booking?.itemId ? await ctx.db.get(booking.itemId) : null;
+      return {
+        kind: "care_plan" as const,
+        reminder: {
+          _id: plan._id,
+          serviceLabel: plan.serviceLabel ?? item?.title ?? "Routine care",
+          dueAt: plan.dueAt ?? Date.now(),
+          status: plan.status,
+        },
+        carePlan: {
+          id: plan._id,
+          asset: asset
+            ? { displayName: asset.displayName, location: asset.location, category: asset.category }
+            : null,
+          property: property
+            ? { label: property.label, confirmedAddress: property.confirmedAddress }
+            : null,
+          lastService: event
+            ? { serviceType: event.serviceType, occurredAt: event.occurredAt }
+            : null,
+        },
+        place: place ? { name: place.name, slug: place.slug } : null,
+        item,
+        booking,
+      };
+    }
+
     const reminder = await ctx.db
       .query("retentionReminders")
       .withIndex("by_token", (q) => q.eq("bookAgainToken", args.token))
@@ -1937,7 +1996,7 @@ export const getBookAgainByToken = query({
       reminder.bookingId ? ctx.db.get(reminder.bookingId) : null,
     ]);
 
-    return { reminder, place, item, booking };
+    return { kind: "generic" as const, reminder, carePlan: null, place, item, booking };
   },
 });
 

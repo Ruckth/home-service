@@ -534,7 +534,8 @@ describe("Customer Care Passport demo fixture", () => {
         assetCount: 4,
         serviceEventCount: 4,
         eventCountsByContact: [2, 2],
-        carePlanCount: 0,
+        // Phase 3 fixture: one scheduled, slightly overdue AC care plan.
+        carePlanCount: 1,
       });
 
       const seedOwner = await ownerOf(t, second.placeId, {

@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as assetCarePlans from "../assetCarePlans.js";
 import type * as audit from "../audit.js";
 import type * as crons from "../crons.js";
 import type * as customerCarePassport from "../customerCarePassport.js";
@@ -35,6 +36,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  assetCarePlans: typeof assetCarePlans;
   audit: typeof audit;
   crons: typeof crons;
   customerCarePassport: typeof customerCarePassport;

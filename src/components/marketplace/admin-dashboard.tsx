@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   ClipboardList,
   Filter,
+  HeartPulse,
   MessageSquare,
   Repeat,
   Send,
@@ -53,6 +54,30 @@ import {
   unpaidCompleted,
 } from "@/components/marketplace/admin/dashboard-data";
 import type { DashboardData, OpsActions } from "@/components/marketplace/admin/types";
+
+type CareDuePlan = {
+  id: string;
+  status: string;
+  serviceLabel: string | null;
+  dueAt: number | null;
+  experimentPath: "treatment" | "control";
+  asset: { displayName: string; location: string } | null;
+  property: { label: string } | null;
+  contact: { name: string; optOut: boolean } | null;
+};
+
+type CareDueData = {
+  enabled: boolean;
+  now: number;
+  counts: {
+    overdue: number;
+    dueSoon: number;
+    paused: number;
+    drafts: number;
+    converted: number;
+  } | null;
+  plans: CareDuePlan[];
+};
 
 // Per-row action state + operational event log. Keeps action feedback local to
 // the row and records a lightweight audit trail operators can scan.
@@ -105,6 +130,11 @@ export function AdminDashboard() {
   const resolveCustomerServiceCase = useMutation(
     api.marketplace.resolveCustomerServiceCase
   );
+  const careDue = useQuery(
+    api.assetCarePlans.listDemoCareDue,
+    convexReady ? {} : "skip"
+  ) as CareDueData | null | undefined;
+  const demoCarePlanAction = useMutation(api.assetCarePlans.demoCarePlanAction);
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("");
   const [campaignFilter, setCampaignFilter] = useState("");
@@ -422,6 +452,114 @@ export function AdminDashboard() {
                   </div>
                 ) : undefined,
             }))}
+          />
+          <StagePanel
+            icon={<HeartPulse />}
+            title="Care due"
+            empty="No asset care plans yet. Complete a job with a serviced asset to draft one."
+            nextAction={
+              careDue?.counts
+                ? `Overdue ${careDue.counts.overdue} · due in 30d ${careDue.counts.dueSoon} · drafts ${careDue.counts.drafts} · booked again ${careDue.counts.converted}`
+                : "Asset care plans send one named reminder per plan; open the Customer Passport for full context."
+            }
+            rows={(careDue?.plans ?? []).map((plan) => {
+              const overdue =
+                plan.status === "scheduled" &&
+                plan.dueAt !== null &&
+                plan.dueAt < (careDue?.now ?? now);
+              const careAction = (
+                action: "schedule" | "send_now" | "pause" | "resume" | "dismiss" | "callback",
+                eventKey: "care_scheduled" | "care_sent" | "care_paused" | "care_resumed" | "care_dismissed" | "care_callback"
+              ) =>
+                ops.runAction(
+                  plan.id,
+                  eventKey,
+                  () =>
+                    demoCarePlanAction({
+                      planId: plan.id as never,
+                      action,
+                    }),
+                  `${plan.serviceLabel ?? "Routine care"} — ${plan.asset?.displayName ?? "asset"}`
+                );
+              return {
+                id: plan.id,
+                title: `${plan.serviceLabel ?? "Routine care"} — ${plan.asset?.displayName ?? "asset"}`,
+                meta: [
+                  plan.contact?.name,
+                  plan.asset?.location,
+                  plan.dueAt ? `due ${new Date(plan.dueAt).toLocaleDateString("en-GB")}` : "no date",
+                  plan.experimentPath === "control" ? "control cohort" : null,
+                  plan.contact?.optOut ? "opted out" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+                status: plan.status,
+                priority: overdue ? ("high" as const) : ("normal" as const),
+                action:
+                  plan.experimentPath === "treatment" &&
+                  ["draft", "scheduled", "paused"].includes(plan.status) ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {plan.status === "draft" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                          onClick={() => careAction("schedule", "care_scheduled")}
+                        >
+                          Schedule
+                        </Button>
+                      ) : null}
+                      {plan.status === "scheduled" ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                            onClick={() => careAction("send_now", "care_sent")}
+                          >
+                            Send now
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                            onClick={() => careAction("pause", "care_paused")}
+                          >
+                            Pause
+                          </Button>
+                        </>
+                      ) : null}
+                      {plan.status === "paused" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                          onClick={() => careAction("resume", "care_resumed")}
+                        >
+                          Resume
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                        onClick={() => careAction("callback", "care_callback")}
+                      >
+                        Callback
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                        onClick={() => careAction("dismiss", "care_dismissed")}
+                      >
+                        Dismiss
+                      </Button>
+                      <ActionFeedback state={ops.rowStates[plan.id]} />
+                    </div>
+                  ) : undefined,
+              };
+            })}
           />
           <StagePanel
             icon={<MessageSquare />}

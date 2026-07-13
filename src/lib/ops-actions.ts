@@ -16,6 +16,12 @@ export const OPS_ACTION_LABELS = {
   retention_sent: "Callback sent",
   retention_dismissed: "Callback dismissed",
   case_resolved: "Case resolved",
+  care_scheduled: "Care reminder scheduled",
+  care_sent: "Care reminder sent",
+  care_paused: "Care plan paused",
+  care_resumed: "Care plan resumed",
+  care_dismissed: "Care plan dismissed",
+  care_callback: "Care callback opened",
 } as const;
 
 export type OpsActionKey = keyof typeof OPS_ACTION_LABELS;

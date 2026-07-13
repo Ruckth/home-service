@@ -59,11 +59,13 @@ export function BookingPanel({
   bookableItems,
   convexReady,
   attribution,
+  bookAgainToken,
 }: {
   place: Place;
   bookableItems: ServiceItem[];
   convexReady: boolean;
   attribution?: Attribution;
+  bookAgainToken?: string;
 }) {
   const createBooking = useMutation(api.marketplace.createBooking);
 
@@ -180,6 +182,7 @@ export function BookingPanel({
         bookingInput: input,
         recurrence: cadence,
         ...(attribution ? { attribution } : {}),
+        ...(bookAgainToken ? { bookAgainToken } : {}),
       });
       setBookingRef(result.bookingId as string);
       setStatus(result.status === "confirmed" ? "confirmed" : "requested");

@@ -12,6 +12,7 @@ function emailSubject(type: string) {
     en_route: "Your technician is on the way",
     review_request: "How was your service?",
     book_again: "Time to book your next service",
+    asset_care_reminder: "ถึงรอบดูแลอุปกรณ์ของคุณ / Your equipment is due for care",
     quote_follow_up: "Following up on your quote",
     reschedule: "Your appointment has been rescheduled",
     cancellation: "Your appointment has been cancelled",
@@ -62,6 +63,30 @@ export const claim = internalMutation({
         lastResult: `quote ${quote.status}`, processedAt: Date.now(), updatedAt: Date.now(),
       });
       return { kind: "skipped" as const };
+    }
+    // A care reminder whose plan was dismissed, paused, converted, or
+    // cancelled between scheduling and delivery must not reach the customer.
+    if (notification.type === "asset_care_reminder" && notification.carePlanId) {
+      const plan = await ctx.db.get(notification.carePlanId);
+      if (!plan || !["scheduled", "sent"].includes(plan.status)) {
+        await ctx.db.patch(notification._id, {
+          status: "skipped", attempts: notification.attempts + 1,
+          lastResult: `care plan ${plan?.status ?? "missing"}`, processedAt: Date.now(), updatedAt: Date.now(),
+        });
+        return { kind: "skipped" as const };
+      }
+    }
+    // Contact opt-out is honored at delivery time for care reminders even if
+    // the opt-out landed after scheduling.
+    if (notification.type === "asset_care_reminder" && notification.contactId) {
+      const contact = await ctx.db.get(notification.contactId);
+      if (contact?.optOut) {
+        await ctx.db.patch(notification._id, {
+          status: "skipped", attempts: notification.attempts + 1,
+          lastResult: "contact opted out", processedAt: Date.now(), updatedAt: Date.now(),
+        });
+        return { kind: "skipped" as const };
+      }
     }
     if (notification.channel !== "email") {
       await ctx.db.patch(notification._id, {

@@ -19,7 +19,14 @@ type Reminder = {
 };
 
 type BookAgainDetail = {
+  kind?: "care_plan" | "generic";
   reminder: Reminder;
+  carePlan: {
+    id: string;
+    asset: { displayName: string; location: string; category: string } | null;
+    property: { label: string; confirmedAddress: string } | null;
+    lastService: { serviceType: string; occurredAt: number } | null;
+  } | null;
   place: { name: string; slug: string } | null;
   item: { title: string; category: string } | null;
   booking: { scheduledDate: string; arrivalWindowLabel: string } | null;
@@ -32,7 +39,11 @@ export function BookAgainPage({ token }: { token: string }) {
     convexReady ? { token } : "skip"
   ) as BookAgainDetail | null | undefined;
   const reminder = detail?.reminder;
-  const placeHref = detail?.place ? `/places/${detail.place.slug}#book` : "/";
+  const carePlan = detail?.carePlan;
+  // The booking form marks this care plan converted when the customer books.
+  const placeHref = detail?.place
+    ? `/places/${detail.place.slug}?again=${encodeURIComponent(token)}#book`
+    : "/";
   const dueState = reminder ? dueStatus(reminder.dueAt) : "Reminder pending";
 
   return (
@@ -68,6 +79,28 @@ export function BookAgainPage({ token }: { token: string }) {
                 : "Service-cycle reminders are created after paid jobs so the merchant can call back at the right time."}
             </p>
           </div>
+          {carePlan?.asset ? (
+            <div className="mt-3 rounded-lg border border-border p-3 text-sm">
+              <p className="font-medium">
+                {carePlan.asset.displayName}
+                <span className="ml-1 font-normal text-muted-foreground">
+                  · {carePlan.asset.location}
+                </span>
+              </p>
+              {carePlan.property ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {carePlan.property.label} — {carePlan.property.confirmedAddress}
+                </p>
+              ) : null}
+              {carePlan.lastService ? (
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  Last service: {carePlan.lastService.serviceType} (
+                  {new Date(carePlan.lastService.occurredAt).toLocaleDateString("en-GB")}
+                  ). Booking again keeps this unit&apos;s history.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <div className="mt-5 grid gap-3">
             <Step
               icon={<Repeat />}

@@ -16,4 +16,13 @@ crons.interval(
   {}
 );
 
+// Asset care reminders (Passport Phase 3): due scheduled plans queue their
+// one asset-specific message; the sweep is idempotent per plan.
+crons.interval(
+  "process due care plans",
+  { minutes: 15 },
+  internal.assetCarePlans.processDueCarePlans,
+  {}
+);
+
 export default crons;

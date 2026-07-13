@@ -553,6 +553,7 @@ export const seedDemoWorkflow = mutation({
       bookingId: Id<"bookings">;
       jobId: Id<"jobs">;
       paymentId: Id<"payments">;
+      eventId: Id<"assetServiceEvents">;
       completedAt: number;
     }> = [];
 
@@ -662,7 +663,33 @@ export const seedDemoWorkflow = mutation({
         data: { bookingId, jobId, paymentId, serviceType: history.inputSummary },
         occurredAt: completedAt,
       });
-      historyIds.push({ bookingId, jobId, paymentId, completedAt });
+      historyIds.push({ bookingId, jobId, paymentId, eventId, completedAt });
+    }
+
+    // Phase 3 fixture: the 180-day-old AC deep clean is due for its 6-month
+    // care cycle now. Scheduled + slightly overdue so the Care due queue and
+    // the asset-specific Book Again link are demonstrable immediately.
+    const acHistory = historyIds[0];
+    const acAssetId = assetIds[0];
+    if (acHistory && acAssetId) {
+      const careToken = makeToken("care");
+      await ctx.db.insert("assetCarePlans", {
+        placeId,
+        contactId: contactA,
+        propertyId: ployPropertyId,
+        assetId: acAssetId,
+        sourceServiceEventId: acHistory.eventId,
+        cadence: "default",
+        serviceLabel: "AC deep clean",
+        dueAt: now - 2 * 24 * 60 * 60 * 1000,
+        status: "scheduled",
+        experimentPath: "treatment",
+        assignmentKey: contactA,
+        dedupeKey: `care:seed:asset-service:1`,
+        bookAgainToken: careToken,
+        createdAt: acHistory.completedAt,
+        updatedAt: now,
+      });
     }
 
     const primaryHistory = historyIds[2];

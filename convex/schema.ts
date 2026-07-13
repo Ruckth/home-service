@@ -640,6 +640,7 @@ export default defineSchema({
     quoteId: v.optional(v.id("quotes")),
     reminderId: v.optional(v.id("retentionReminders")),
     reviewId: v.optional(v.id("reviews")),
+    carePlanId: v.optional(v.id("assetCarePlans")),
     contactId: v.optional(v.id("contacts")),
     type: v.union(
       v.literal("lead_acknowledgement"),
@@ -996,6 +997,10 @@ export default defineSchema({
     dedupeKey: v.string(),
     bookAgainToken: v.optional(v.string()),
     convertedBookingId: v.optional(v.id("bookings")),
+    // Funnel timestamps (Phase 3/5): when the reminder message went out and
+    // when the customer converted it into a booking.
+    sentAt: v.optional(v.number()),
+    convertedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1003,7 +1008,11 @@ export default defineSchema({
     .index("by_place", ["placeId"])
     .index("by_asset", ["assetId"])
     .index("by_place_contact_due", ["placeId", "contactId", "dueAt"])
-    .index("by_place_dedupe", ["placeId", "dedupeKey"]),
+    .index("by_place_dedupe", ["placeId", "dedupeKey"])
+    // The reminder sweep reads due scheduled plans directly.
+    .index("by_status_due", ["status", "dueAt"])
+    .index("by_place_status", ["placeId", "status"])
+    .index("by_token", ["bookAgainToken"]),
   dashboardMetrics: defineTable({
     placeId: v.optional(v.id("places")),
     period: v.string(),
