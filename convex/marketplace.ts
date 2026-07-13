@@ -13,6 +13,11 @@ import {
 } from "../src/lib/booking";
 import { nextDeliverableTime } from "./quietHours";
 import { requireUnauthenticatedOpsEnabled } from "./demoOps";
+import { recordJobAssetCloseouts } from "./passportCloseout";
+import {
+  assetCloseoutArg,
+  type AssetCloseoutInput,
+} from "./passportCloseoutArgs";
 import { optionalHttpUrl } from "../src/lib/public-url";
 
 const fallbackCover =
@@ -1575,6 +1580,8 @@ export const updateJobStatus = mutation({
     ),
     beforePhotoUrl: v.optional(v.string()),
     afterPhotoUrl: v.optional(v.string()),
+    // Passport closeout (Phase 2): recorded atomically with the completion.
+    assetCloseouts: v.optional(v.array(assetCloseoutArg)),
   },
   handler: async (ctx, args) => {
     requireUnauthenticatedOpsEnabled();
@@ -1609,6 +1616,29 @@ export const updateJobStatus = mutation({
       await ctx.db.patch(job.bookingId, { status: "completed" });
     }
     await ctx.db.patch(args.jobId, patch);
+
+    // Passport closeout (Phase 2): only on the transition into completed, in
+    // the same transaction as the completion so a retry (already completed →
+    // transition rejected) can never duplicate asset history.
+    if (
+      args.status === "completed" &&
+      job.status !== "completed" &&
+      args.assetCloseouts &&
+      args.assetCloseouts.length > 0
+    ) {
+      const booking = await ctx.db.get(job.bookingId);
+      const place = booking ? await ctx.db.get(booking.placeId) : null;
+      const completedJob = await ctx.db.get(args.jobId);
+      if (booking && place && completedJob) {
+        await recordJobAssetCloseouts(ctx, {
+          place,
+          booking,
+          job: completedJob,
+          closeouts: args.assetCloseouts as AssetCloseoutInput[],
+          actor: { technicianId: job.technicianId },
+        });
+      }
+    }
 
     // Queue the en-route notice once, only on the transition into on_the_way
     // (same-status photo updates must not re-queue it).

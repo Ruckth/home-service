@@ -5,6 +5,12 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { requireMembership, AuthorizationError, roleHasPermission } from "./permissions";
 import { recordEvent } from "./audit";
 import { queueNotification } from "./marketplace";
+import { recordJobAssetCloseouts } from "./passportCloseout";
+import {
+  assetCloseoutArg,
+  type AssetCloseoutInput,
+  type CloseoutResult,
+} from "./passportCloseoutArgs";
 import { scheduleCompletionFollowups } from "./retention";
 
 // Authorized field-service, quote-version, and invoice surface (Task Group 04).
@@ -51,7 +57,7 @@ async function loadWorkspaceJob(
   return job;
 }
 
-async function requireJobAccess(
+export async function requireJobAccess(
   ctx: QueryCtx | MutationCtx,
   placeId: Id<"places">,
   jobId: Id<"jobs">,
@@ -290,6 +296,9 @@ export const completeJob = mutation({
     warrantyNote: v.optional(v.string()),
     override: v.optional(v.boolean()),
     overrideReason: v.optional(v.string()),
+    // Passport closeout (Phase 2): serviced assets recorded atomically with
+    // the completion. Optional so non-Passport merchants are unaffected.
+    assetCloseouts: v.optional(v.array(assetCloseoutArg)),
   },
   handler: async (ctx, args) => {
     const { job, actor: { user, role } } = await requireJobAccess(ctx, args.placeId, args.jobId, "jobs.field");
@@ -357,11 +366,32 @@ export const completeJob = mutation({
 
     // Idempotent retention follow-up (safe if completion is reprocessed).
     let retention = { scheduled: false, suppressed: false, deduped: false };
+    let passport: CloseoutResult | null = null;
     if (booking) {
       retention = await scheduleCompletionFollowups(ctx, booking, job._id);
+      // Passport closeout runs in the same transaction as the completion, so
+      // an invalid closeout rolls the whole completion back.
+      if (args.assetCloseouts && args.assetCloseouts.length > 0) {
+        const place = await ctx.db.get(args.placeId);
+        const completedJob = await ctx.db.get(args.jobId);
+        if (place && completedJob) {
+          passport = await recordJobAssetCloseouts(ctx, {
+            place,
+            booking,
+            job: completedJob,
+            closeouts: args.assetCloseouts as AssetCloseoutInput[],
+            actor: { userId: user._id, user },
+          });
+        }
+      }
     }
 
-    return { jobId: args.jobId, override: !!patch.completionOverrideReason, retention };
+    return {
+      jobId: args.jobId,
+      override: !!patch.completionOverrideReason,
+      retention,
+      passport,
+    };
   },
 });
 

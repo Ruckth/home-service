@@ -8,9 +8,14 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  History,
   MapPin,
   Navigation,
   Phone,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  Wrench,
 } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
 
@@ -24,6 +29,80 @@ import { Textarea } from "@/components/ui/textarea";
 import { useConvexReady } from "@/components/marketplace/convex-provider";
 import { api } from "../../../convex/_generated/api";
 import { formatCurrency } from "@/lib/booking";
+
+const ASSET_CATEGORIES = [
+  { value: "hvac_ac_unit", label: "AC unit" },
+  { value: "plumbing_fixture", label: "Plumbing fixture" },
+  { value: "plumbing_system", label: "Plumbing system" },
+] as const;
+
+type AssetCategory = (typeof ASSET_CATEGORIES)[number]["value"];
+type NextCareChoice = "default" | "custom_date" | "no_follow_up";
+
+type PassportContext = {
+  enabled: boolean;
+  contact: { id: string } | null;
+  properties: Array<{
+    id: string;
+    label: string;
+    propertyType: string;
+    area: string | null;
+    accessNotes: string | null;
+    assets: Array<{
+      id: string;
+      category: AssetCategory;
+      displayName: string;
+      location: string;
+      warrantyEndsAt: number | null;
+      history: Array<{
+        id: string;
+        serviceType: string;
+        workPerformed: string;
+        diagnosis: string | null;
+        recommendation: string | null;
+        occurredAt: number;
+      }>;
+    }>;
+  }>;
+} | null;
+
+type ExistingCloseoutState = {
+  selected: boolean;
+  serviceType: string;
+  nextCare: NextCareChoice;
+  customDate: string;
+};
+
+type NewAssetState = {
+  category: AssetCategory;
+  displayName: string;
+  location: string;
+  serviceType: string;
+  nextCare: NextCareChoice;
+  customDate: string;
+};
+
+function formatEventDate(value: number) {
+  return new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeZone: "Asia/Bangkok",
+  }).format(value);
+}
+
+function toCloseoutPayload(
+  serviceType: string,
+  nextCare: NextCareChoice,
+  customDate: string
+) {
+  const trimmed = serviceType.trim();
+  if (!trimmed) return null;
+  if (nextCare === "custom_date") {
+    const dueAt = Date.parse(customDate);
+    if (!Number.isFinite(dueAt)) return null;
+    return { serviceType: trimmed, nextCare: { choice: "custom_date" as const, dueAt } };
+  }
+  return { serviceType: trimmed, nextCare: { choice: nextCare } };
+}
 
 type JobDetail = {
   job: {
@@ -65,13 +144,62 @@ export function TechJobPage({ jobId }: { jobId: string }) {
     api.marketplace.getJobDetail,
     convexReady && resolvedJobId ? { jobId: resolvedJobId as never } : "skip"
   );
+  const passportContext = useQuery(
+    api.passportCloseout.getDemoJobPassportContext,
+    convexReady && resolvedJobId ? { jobId: resolvedJobId as never } : "skip"
+  ) as PassportContext | undefined;
   const updateJobStatus = useMutation(api.marketplace.updateJobStatus);
   const [beforeUrl, setBeforeUrl] = useState("");
   const [afterUrl, setAfterUrl] = useState("");
+  const [existingCloseouts, setExistingCloseouts] = useState<
+    Record<string, ExistingCloseoutState>
+  >({});
+  const [newAssets, setNewAssets] = useState<NewAssetState[]>([]);
   const detail = data as JobDetail | null | undefined;
+
+  const passportEnabled = Boolean(passportContext?.enabled);
+  const knownAssets =
+    passportContext?.properties.flatMap((property) =>
+      property.assets.map((asset) => ({ ...asset, propertyLabel: property.label }))
+    ) ?? [];
+
+  function buildCloseoutPayloads() {
+    const payloads: Array<Record<string, unknown>> = [];
+    for (const asset of knownAssets) {
+      const state = existingCloseouts[asset.id];
+      if (!state?.selected) continue;
+      const base = toCloseoutPayload(state.serviceType, state.nextCare, state.customDate);
+      if (base) payloads.push({ assetId: asset.id, ...base });
+    }
+    for (const draft of newAssets) {
+      if (!draft.displayName.trim() || !draft.location.trim()) continue;
+      const base = toCloseoutPayload(draft.serviceType, draft.nextCare, draft.customDate);
+      if (!base) continue;
+      payloads.push({
+        newAsset: {
+          category: draft.category,
+          displayName: draft.displayName.trim(),
+          location: draft.location.trim(),
+        },
+        ...base,
+      });
+    }
+    return payloads;
+  }
 
   async function setStatus(status: "accepted" | "on_the_way" | "arrived" | "working" | "completed") {
     if (!convexReady || !resolvedJobId) return;
+    if (status === "completed" && passportEnabled) {
+      const assetCloseouts = buildCloseoutPayloads();
+      await updateJobStatus({
+        jobId: resolvedJobId as never,
+        status,
+        ...(assetCloseouts.length > 0
+          ? { assetCloseouts: assetCloseouts as never }
+          : {}),
+      });
+      return;
+    }
     await updateJobStatus({ jobId: resolvedJobId as never, status });
   }
 
@@ -205,6 +333,240 @@ export function TechJobPage({ jobId }: { jobId: string }) {
             ) : null}
           </Card>
 
+          {passportEnabled && passportContext ? (
+            <Card className="p-5">
+              <div className="flex items-center gap-2">
+                <History className="size-5" />
+                <h2 className="text-xl font-semibold">Property & asset history</h2>
+              </div>
+              {passportContext.properties.length === 0 ? (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  No confirmed property yet. Recording a serviced asset below
+                  will start this customer&apos;s history.
+                </p>
+              ) : (
+                <div className="mt-4 space-y-4">
+                  {passportContext.properties.map((property) => (
+                    <div key={property.id} className="rounded-lg border border-border p-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <MapPin className="size-4 text-muted-foreground" />
+                        <p className="font-medium">{property.label}</p>
+                        <Badge variant="outline">{property.propertyType}</Badge>
+                      </div>
+                      {property.accessNotes ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Access: {property.accessNotes}
+                        </p>
+                      ) : null}
+                      <div className="mt-3 space-y-2">
+                        {property.assets.length === 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            No assets recorded at this property yet.
+                          </p>
+                        ) : null}
+                        {property.assets.map((asset) => (
+                          <div key={asset.id} className="rounded-md bg-muted/40 p-2 text-sm">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Wrench className="size-3.5 text-muted-foreground" />
+                              <span className="font-medium">{asset.displayName}</span>
+                              <span className="text-xs text-muted-foreground">
+                                {asset.location}
+                              </span>
+                              {asset.warrantyEndsAt ? (
+                                <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+                                  <ShieldCheck className="size-3" />
+                                  Warranty to {formatEventDate(asset.warrantyEndsAt)}
+                                </span>
+                              ) : null}
+                            </div>
+                            {asset.history[0] ? (
+                              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                                Last: {asset.history[0].serviceType} ·{" "}
+                                {formatEventDate(asset.history[0].occurredAt)}
+                                {asset.history[0].diagnosis
+                                  ? ` — ${asset.history[0].diagnosis}`
+                                  : ""}
+                                {asset.history[0].recommendation
+                                  ? ` · Next: ${asset.history[0].recommendation}`
+                                  : ""}
+                              </p>
+                            ) : (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                No service history yet.
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          ) : null}
+
+          {passportEnabled && job.status !== "completed" && job.status !== "cancelled" ? (
+            <Card className="p-5">
+              <div className="flex items-center gap-2">
+                <ClipboardCheck className="size-5" />
+                <h2 className="text-xl font-semibold">Serviced assets</h2>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Pick what you worked on before completing. Every entry needs a
+                service type and an explicit next-care choice.
+              </p>
+              <div className="mt-4 space-y-3">
+                {knownAssets.map((asset) => {
+                  const state = existingCloseouts[asset.id];
+                  const selected = Boolean(state?.selected);
+                  return (
+                    <div key={asset.id} className="rounded-lg border border-border p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-medium">{asset.displayName}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {asset.propertyLabel} · {asset.location}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={selected ? "default" : "outline"}
+                          onClick={() =>
+                            setExistingCloseouts((prev) => ({
+                              ...prev,
+                              [asset.id]: {
+                                selected: !selected,
+                                serviceType:
+                                  prev[asset.id]?.serviceType ??
+                                  (item?.title || booking?.inputSummary || ""),
+                                nextCare: prev[asset.id]?.nextCare ?? "default",
+                                customDate: prev[asset.id]?.customDate ?? "",
+                              },
+                            }))
+                          }
+                        >
+                          {selected ? "Serviced" : "Mark serviced"}
+                        </Button>
+                      </div>
+                      {selected && state ? (
+                        <CloseoutFields
+                          idPrefix={`existing-${asset.id}`}
+                          serviceType={state.serviceType}
+                          nextCare={state.nextCare}
+                          customDate={state.customDate}
+                          onChange={(patch) =>
+                            setExistingCloseouts((prev) => ({
+                              ...prev,
+                              [asset.id]: { ...prev[asset.id]!, ...patch },
+                            }))
+                          }
+                        />
+                      ) : null}
+                    </div>
+                  );
+                })}
+
+                {newAssets.map((draft, index) => (
+                  <div key={index} className="rounded-lg border border-dashed border-border p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-medium">New asset</p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          setNewAssets((prev) => prev.filter((_, i) => i !== index))
+                        }
+                      >
+                        <Trash2 className="size-4" />
+                        Remove
+                      </Button>
+                    </div>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                      <select
+                        aria-label="Asset category"
+                        className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
+                        value={draft.category}
+                        onChange={(event) =>
+                          setNewAssets((prev) =>
+                            prev.map((row, i) =>
+                              i === index
+                                ? { ...row, category: event.target.value as AssetCategory }
+                                : row
+                            )
+                          )
+                        }
+                      >
+                        {ASSET_CATEGORIES.map((category) => (
+                          <option key={category.value} value={category.value}>
+                            {category.label}
+                          </option>
+                        ))}
+                      </select>
+                      <Input
+                        aria-label="Asset name"
+                        placeholder="e.g. Master bedroom AC"
+                        value={draft.displayName}
+                        onChange={(event) =>
+                          setNewAssets((prev) =>
+                            prev.map((row, i) =>
+                              i === index ? { ...row, displayName: event.target.value } : row
+                            )
+                          )
+                        }
+                      />
+                      <Input
+                        aria-label="Asset location"
+                        placeholder="Room / location"
+                        value={draft.location}
+                        onChange={(event) =>
+                          setNewAssets((prev) =>
+                            prev.map((row, i) =>
+                              i === index ? { ...row, location: event.target.value } : row
+                            )
+                          )
+                        }
+                      />
+                    </div>
+                    <CloseoutFields
+                      idPrefix={`new-${index}`}
+                      serviceType={draft.serviceType}
+                      nextCare={draft.nextCare}
+                      customDate={draft.customDate}
+                      onChange={(patch) =>
+                        setNewAssets((prev) =>
+                          prev.map((row, i) => (i === index ? { ...row, ...patch } : row))
+                        )
+                      }
+                    />
+                  </div>
+                ))}
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setNewAssets((prev) => [
+                      ...prev,
+                      {
+                        category: "hvac_ac_unit",
+                        displayName: "",
+                        location: "",
+                        serviceType: item?.title || booking?.inputSummary || "",
+                        nextCare: "default",
+                        customDate: "",
+                      },
+                    ])
+                  }
+                >
+                  <Plus />
+                  Add asset
+                </Button>
+              </div>
+            </Card>
+          ) : null}
+
           <Card className="p-5">
             <div className="flex items-center gap-2">
               <Camera className="size-5" />
@@ -272,6 +634,64 @@ export function TechJobPage({ jobId }: { jobId: string }) {
         </div>
       </div>
     </main>
+  );
+}
+
+function CloseoutFields({
+  idPrefix,
+  serviceType,
+  nextCare,
+  customDate,
+  onChange,
+}: {
+  idPrefix: string;
+  serviceType: string;
+  nextCare: NextCareChoice;
+  customDate: string;
+  onChange: (patch: Partial<Pick<ExistingCloseoutState, "serviceType" | "nextCare" | "customDate">>) => void;
+}) {
+  return (
+    <div className="mt-2 grid gap-2 sm:grid-cols-3">
+      <div className="space-y-1">
+        <Label htmlFor={`${idPrefix}-service`} className="text-xs">
+          Service performed
+        </Label>
+        <Input
+          id={`${idPrefix}-service`}
+          value={serviceType}
+          onChange={(event) => onChange({ serviceType: event.target.value })}
+          placeholder="e.g. AC deep clean"
+        />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${idPrefix}-care`} className="text-xs">
+          Next care
+        </Label>
+        <select
+          id={`${idPrefix}-care`}
+          className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm"
+          value={nextCare}
+          onChange={(event) => onChange({ nextCare: event.target.value as NextCareChoice })}
+        >
+          <option value="default">Default cadence</option>
+          <option value="custom_date">Custom date</option>
+          <option value="no_follow_up">No follow-up</option>
+        </select>
+      </div>
+      {nextCare === "custom_date" ? (
+        <div className="space-y-1">
+          <Label htmlFor={`${idPrefix}-date`} className="text-xs">
+            Due date
+          </Label>
+          <Input
+            id={`${idPrefix}-date`}
+            type="date"
+            value={customDate}
+            onChange={(event) => onChange({ customDate: event.target.value })}
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }
 

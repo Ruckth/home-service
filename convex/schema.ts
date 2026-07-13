@@ -973,6 +973,9 @@ export default defineSchema({
       v.literal("custom_date"),
       v.literal("no_follow_up")
     ),
+    // Human-readable service the plan reminds about (e.g. "AC deep clean");
+    // reminder copy names the asset + this label.
+    serviceLabel: v.optional(v.string()),
     dueAt: v.optional(v.number()),
     status: v.union(
       v.literal("draft"),
@@ -980,6 +983,7 @@ export default defineSchema({
       v.literal("sent"),
       v.literal("converted"),
       v.literal("dismissed"),
+      v.literal("paused"),
       v.literal("cancelled")
     ),
     experimentPath: v.union(v.literal("treatment"), v.literal("control")),

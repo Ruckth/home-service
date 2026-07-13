@@ -23,7 +23,8 @@ type TableName =
   | "customerCarePassportSettings"
   | "customerProperties"
   | "serviceAssets"
-  | "assetServiceEvents";
+  | "assetServiceEvents"
+  | "assetCarePlans";
 
 export type AuditActor = Pick<Doc<"users">, "_id" | "name"> | null;
 

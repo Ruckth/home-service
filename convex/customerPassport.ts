@@ -996,6 +996,27 @@ export const createPropertyFromLegacyBooking = mutation({
     if (!booking || booking.placeId !== args.placeId || booking.contactId !== args.contactId) {
       throw new AuthorizationError("FORBIDDEN");
     }
+    // Idempotent per booking: a retried confirmation returns the property the
+    // first run created instead of inserting a duplicate.
+    const sourceKey = `legacy-property:bookings:${args.bookingId}`;
+    const priorEvent = await ctx.db
+      .query("auditEvents")
+      .withIndex("by_place_source", (q) =>
+        q.eq("placeId", args.placeId).eq("sourceKey", sourceKey)
+      )
+      .first();
+    if (priorEvent) {
+      const prior = await ctx.db.get(
+        priorEvent.entityId as Id<"customerProperties">
+      );
+      if (
+        prior &&
+        prior.placeId === args.placeId &&
+        prior.contactId === args.contactId
+      ) {
+        return prior._id;
+      }
+    }
     const now = Date.now();
     const propertyId = await ctx.db.insert("customerProperties", {
       placeId: args.placeId,
@@ -1014,7 +1035,7 @@ export const createPropertyFromLegacyBooking = mutation({
       placeId: args.placeId,
       contactId: args.contactId,
       propertyId,
-      sourceKey: `legacy-property:bookings:${args.bookingId}`,
+      sourceKey,
       actor: user,
       entityTable: "customerProperties",
       entityId: propertyId,
@@ -1056,14 +1077,25 @@ export const backfillCustomerPassportTimeline = mutation({
     let continueCursor = "";
     let isDone = true;
     if (args.source === "jobs") {
-      const page = await ctx.db.query("jobs").withIndex("by_place", (q) => q.eq("placeId", args.placeId)).paginate(args.paginationOpts);
+      // Jobs carry no contactId, so page the customer's bookings (contact-
+      // scoped index) and join each to its job — never a merchant-wide scan.
+      const page = await ctx.db
+        .query("bookings")
+        .withIndex("by_place_contact_created", (q) =>
+          q.eq("placeId", args.placeId).eq("contactId", args.contactId)
+        )
+        .paginate(args.paginationOpts);
       continueCursor = page.continueCursor;
       isDone = page.isDone;
-      for (const job of page.page) {
-        const booking = await ctx.db.get(job.bookingId);
+      for (const booking of page.page) {
+        const job = await ctx.db
+          .query("jobs")
+          .withIndex("by_booking", (q) => q.eq("bookingId", booking._id))
+          .first();
+        if (!job) continue;
         rows.push({
           id: job._id,
-          contactId: booking?.contactId,
+          contactId: booking.contactId,
           occurredAt: job.completedAt ?? job.assignedAt,
           summary: `Legacy job ${job.status}`,
           data: { bookingId: job.bookingId, status: job.status },
