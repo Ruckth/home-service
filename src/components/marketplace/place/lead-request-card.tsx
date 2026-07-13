@@ -4,7 +4,6 @@ import { useMemo, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   MessageSquare,
-  Phone,
 } from "lucide-react";
 import { useMutation } from "convex/react";
 import { type FunctionArgs } from "convex/server";
@@ -412,22 +411,6 @@ function LeadConfirmation({
       </div>
 
       <div className="mt-5 flex flex-wrap gap-2">
-        {place.lineUrl ? (
-          <Button asChild variant="outline">
-            <a href={place.lineUrl} target="_blank" rel="noreferrer">
-              <MessageSquare />
-              Message on LINE
-            </a>
-          </Button>
-        ) : null}
-        {place.phone ? (
-          <Button asChild variant="outline">
-            <a href={`tel:${place.phone}`}>
-              <Phone />
-              Call {place.phone}
-            </a>
-          </Button>
-        ) : null}
         <Button type="button" variant="ghost" onClick={onReset}>
           Send another request
         </Button>

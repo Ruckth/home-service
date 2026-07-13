@@ -55,8 +55,6 @@ type QuoteDetail = {
     slug: string;
     area?: string;
     city?: string;
-    phone?: string;
-    lineUrl?: string;
     warrantyLabel?: string;
   } | null;
   item: { title: string; category: string } | null;
@@ -324,13 +322,6 @@ export function QuotePage({ token }: { token: string }) {
                     Contact {detail.place?.name ?? "the merchant"} to request an
                     updated quote.
                   </p>
-                  {detail.place?.phone ? (
-                    <Button asChild variant="outline" className="mt-3 w-full">
-                      <a href={`tel:${detail.place.phone}`}>
-                        Call {detail.place.phone}
-                      </a>
-                    </Button>
-                  ) : null}
                 </div>
               ) : (
                 <div className="space-y-3">

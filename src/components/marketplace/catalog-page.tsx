@@ -295,23 +295,23 @@ function CatalogView({
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <section className="overflow-hidden bg-[#10183c] text-white">
+      <section className="overflow-hidden bg-black text-white">
         <div className="mx-auto w-full max-w-7xl px-4 pb-7 pt-4 sm:px-6 sm:pb-10 sm:pt-6 lg:pb-12">
           <nav className="flex items-center justify-between gap-3">
             <Link href="/" className="flex items-center gap-2.5 text-sm font-bold tracking-tight">
-              <span className="flex size-8 items-center justify-center rounded-xl bg-[#ff9d2e] text-[#10183c]">
+              <span className="flex size-8 items-center justify-center rounded-xl border border-white/30 bg-white text-black">
                 <Store className="size-4" />
               </span>
               Home Service
             </Link>
-            <Button asChild variant="outline" className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+            <Button asChild className="bg-yellow-400 text-black hover:bg-yellow-300">
               <Link href="/merchant">Post a service</Link>
             </Button>
           </nav>
 
           <div className="mt-10 grid items-center gap-9 lg:mt-14 lg:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] lg:gap-12">
             <div className="max-w-xl">
-              <Badge className="border-0 bg-[#ff9d2e] px-3 py-1 text-[#10183c] hover:bg-[#ff9d2e]">
+              <Badge variant="outline" className="border-white/35 bg-transparent px-3 py-1 text-white hover:bg-white/10">
                 Trusted help, close to home
               </Badge>
               <h1 className="mt-5 text-4xl font-semibold leading-[0.98] tracking-[-0.04em] sm:text-5xl lg:text-6xl">
@@ -329,12 +329,12 @@ function CatalogView({
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder="What do you need help with?"
                     aria-label="Search local services"
-                    className="h-12 border-0 bg-transparent pl-10 text-[#10183c] shadow-none placeholder:text-[#7c849a] focus-visible:ring-0"
+                    className="h-12 border-0 bg-transparent pl-10 text-black shadow-none placeholder:text-black/45 focus-visible:ring-0"
                   />
                 </div>
                 <Button
                   type="button"
-                  className="mt-1 h-11 w-full bg-[#ff9d2e] px-5 font-semibold text-[#10183c] hover:bg-[#ffb14f] xl:mt-0 xl:w-auto"
+                  className="mt-1 h-11 w-full bg-yellow-400 px-5 font-semibold text-black hover:bg-yellow-300 xl:mt-0 xl:w-auto"
                   onClick={scrollToResults}
                 >
                   View {filteredPlaces.length} {filteredPlaces.length === 1 ? "service" : "services"}
@@ -349,13 +349,13 @@ function CatalogView({
               ) : null}
 
               <div className="mt-7 flex flex-wrap gap-x-5 gap-y-3 text-sm text-white/82">
-                <span className="flex items-center gap-2"><ShieldCheck className="size-4 text-[#ffb14f]" />Clear services and warranties</span>
-                <span className="flex items-center gap-2"><Star className="size-4 fill-[#ffb14f] text-[#ffb14f]" />Local customer reviews</span>
+                <span className="flex items-center gap-2"><ShieldCheck className="size-4" />Clear services and warranties</span>
+                <span className="flex items-center gap-2"><Star className="size-4 fill-current" />Local customer reviews</span>
               </div>
             </div>
 
             <div className="relative lg:pl-4">
-              <div className="absolute -inset-4 -z-0 rounded-[2rem] bg-[#263267]" />
+              <div className="absolute -inset-4 -z-0 rounded-[2rem] border border-white/15 bg-white/5" />
               <div className="relative z-10">
                 {filteredPlaces.length > 0 ? (
                   <ImageCatalogCarousel places={filteredPlaces} />
@@ -392,7 +392,7 @@ function CatalogView({
       >
         <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
           <div>
-            <p className="text-sm font-bold uppercase tracking-[0.16em] text-[#dc7416]">Browse local help</p>
+            <p className="text-sm font-bold uppercase tracking-[0.16em] text-foreground">Browse local help</p>
             <h2 className="mt-2 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Services worth calling back.</h2>
             <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
               Explore independent local businesses with transparent services, contact options, and booking details.

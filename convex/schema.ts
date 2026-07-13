@@ -154,6 +154,7 @@ export default defineSchema({
     description: v.string(),
     city: v.string(),
     area: v.string(),
+    mapUrl: v.optional(v.string()),
     phone: v.optional(v.string()),
     lineUrl: v.optional(v.string()),
     facebookUrl: v.optional(v.string()),

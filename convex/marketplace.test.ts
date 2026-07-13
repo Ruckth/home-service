@@ -136,6 +136,52 @@ describe("public catalog: bounded reads", () => {
   });
 });
 
+describe("merchant place settings", () => {
+  const merchantPost = {
+    placeName: "Mapped Service Co",
+    tagline: "Clear local service",
+    placeDescription: "A merchant with a public map link.",
+    city: "Bangkok",
+    area: "Phrom Phong",
+    galleryImageUrls: [],
+    itemTitle: "Service visit",
+    itemDescription: "A fixed-price local visit.",
+    category: "Home service",
+    priceLabel: "From THB 900",
+  };
+
+  test("persists a valid map URL and rejects non-http map links", async () => {
+    const t = convexTest(schema, modules);
+    const previousFlag = process.env.ALLOW_UNAUTHENTICATED_OPS;
+    process.env.ALLOW_UNAUTHENTICATED_OPS = "1";
+
+    try {
+      const result = await t.mutation(api.marketplace.createMerchantPost, {
+        ...merchantPost,
+        mapUrl: "https://maps.google.com/?q=Phrom+Phong",
+      });
+      const place = await t.query(api.marketplace.getPlaceBySlug, {
+        slug: result.slug,
+      });
+      expect(place?.mapUrl).toBe("https://maps.google.com/?q=Phrom+Phong");
+
+      await expect(
+        t.mutation(api.marketplace.createMerchantPost, {
+          ...merchantPost,
+          placeName: "Invalid map merchant",
+          mapUrl: "javascript:alert(1)",
+        })
+      ).rejects.toThrow("Map link must be a valid http(s) URL.");
+    } finally {
+      if (previousFlag === undefined) {
+        delete process.env.ALLOW_UNAUTHENTICATED_OPS;
+      } else {
+        process.env.ALLOW_UNAUTHENTICATED_OPS = previousFlag;
+      }
+    }
+  });
+});
+
 describe("legacy operations: fail-closed guard", () => {
   test("direct dashboard access is rejected unless demo operations are explicitly enabled", async () => {
     const t = convexTest(schema, modules);

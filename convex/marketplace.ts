@@ -13,6 +13,7 @@ import {
 } from "../src/lib/booking";
 import { nextDeliverableTime } from "./quietHours";
 import { requireUnauthenticatedOpsEnabled } from "./demoOps";
+import { optionalHttpUrl } from "../src/lib/public-url";
 
 const fallbackCover =
   "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80";
@@ -346,6 +347,7 @@ export const createMerchantPost = mutation({
     placeDescription: v.string(),
     city: v.string(),
     area: v.string(),
+    mapUrl: v.optional(v.string()),
     phone: v.optional(v.string()),
     lineUrl: v.optional(v.string()),
     facebookUrl: v.optional(v.string()),
@@ -367,6 +369,7 @@ export const createMerchantPost = mutation({
   },
   handler: async (ctx, args) => {
     requireUnauthenticatedOpsEnabled();
+    const mapUrl = optionalHttpUrl(args.mapUrl, "Map link");
     const now = Date.now();
     const baseSlug = slugify(args.placeName) || `place-${now}`;
     let slug = baseSlug;
@@ -403,6 +406,7 @@ export const createMerchantPost = mutation({
       description: args.placeDescription,
       city: args.city,
       area: args.area,
+      mapUrl,
       phone: args.phone,
       lineUrl: args.lineUrl,
       facebookUrl: args.facebookUrl,

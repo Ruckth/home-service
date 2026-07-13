@@ -91,6 +91,7 @@ export const seedDemoWorkflow = mutation({
         "Deterministic demo place used to exercise the full workflow: lead, quote, booking, dispatch, technician job, payment, review, and retention.",
       city: "Nonthaburi",
       area: "Rattanathibet, Bang Yai",
+      mapUrl: "https://maps.google.com/?q=Rattanathibet+Nonthaburi",
       phone: "089-555-0188",
       lineUrl: "https://line.me/R/ti/p/@cleanair",
       coverImageUrl:

@@ -26,14 +26,14 @@ import { useConvexReady } from "@/components/marketplace/convex-provider";
 import { UploadThingImageField } from "@/components/marketplace/uploadthing-image-field";
 import { ImageDescriptionCard } from "@/components/marketplace/image-description-card";
 import { api } from "../../../convex/_generated/api";
+import { optionalHttpUrl } from "@/lib/public-url";
 
 type MerchantForm = {
   placeName: string;
   tagline: string;
   city: string;
   area: string;
-  phone: string;
-  lineUrl: string;
+  mapUrl: string;
   facebookUrl: string;
   placeDescription: string;
   coverImageUrl: string;
@@ -58,8 +58,7 @@ const initialForm: MerchantForm = {
   tagline: "",
   city: "",
   area: "",
-  phone: "",
-  lineUrl: "",
+  mapUrl: "",
   facebookUrl: "",
   placeDescription: "",
   coverImageUrl: "",
@@ -83,7 +82,7 @@ const previewFallbackImage =
   "https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=900&q=80";
 
 const steps = [
-  { id: "profile", title: "Profile", helper: "Who you are and how to reach you." },
+  { id: "profile", title: "Profile", helper: "Who you are and where you work." },
   { id: "media", title: "Media", helper: "Cover and gallery images." },
   { id: "service", title: "Service", helper: "The first thing you sell." },
   { id: "booking", title: "Booking", helper: "How customers buy it." },
@@ -142,6 +141,17 @@ export function MerchantPage() {
       .map((value) => value.trim())
       .filter(Boolean);
 
+    let mapUrl: string | undefined;
+    try {
+      mapUrl = optionalHttpUrl(form.mapUrl, "Map link");
+    } catch (error) {
+      setStatus("error");
+      setErrorMessage(
+        error instanceof Error ? error.message : "Enter a valid map link."
+      );
+      return;
+    }
+
     setStatus("saving");
     setErrorMessage(null);
     try {
@@ -151,8 +161,7 @@ export function MerchantPage() {
         placeDescription: form.placeDescription,
         city: form.city,
         area: form.area,
-        ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
-        ...(form.lineUrl.trim() ? { lineUrl: form.lineUrl.trim() } : {}),
+        ...(mapUrl ? { mapUrl } : {}),
         ...(form.facebookUrl.trim() ? { facebookUrl: form.facebookUrl.trim() } : {}),
         ...(form.coverImageUrl.trim()
           ? { coverImageUrl: form.coverImageUrl.trim() }
@@ -269,16 +278,10 @@ export function MerchantPage() {
                     placeholder="Sukhumvit, Sathorn"
                   />
                   <TextField
-                    label="Phone"
-                    value={form.phone}
-                    onChange={(v) => set("phone", v)}
-                    placeholder="089-555-0101"
-                  />
-                  <TextField
-                    label="LINE URL"
-                    value={form.lineUrl}
-                    onChange={(v) => set("lineUrl", v)}
-                    placeholder="https://line.me/..."
+                    label="Map link"
+                    value={form.mapUrl}
+                    onChange={(v) => set("mapUrl", v)}
+                    placeholder="https://maps.google.com/..."
                   />
                   <TextField
                     label="Facebook URL"

@@ -672,22 +672,6 @@ function ConfirmationNextSteps({
           ? ". You'll get reminders before the visit."
           : `. ${place.name} will confirm the final price and time.`}
       </p>
-      {place.lineUrl || place.phone ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {place.lineUrl ? (
-            <Button asChild size="sm" variant="outline">
-              <a href={place.lineUrl} target="_blank" rel="noreferrer">
-                Message on LINE
-              </a>
-            </Button>
-          ) : null}
-          {place.phone ? (
-            <Button asChild size="sm" variant="outline">
-              <a href={`tel:${place.phone}`}>Call {place.phone}</a>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }

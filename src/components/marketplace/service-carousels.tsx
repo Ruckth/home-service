@@ -85,7 +85,7 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
               className={cn(
                 "h-2 rounded-full transition-all",
                 index === current
-                  ? "w-6 bg-[#ff9d2e]"
+                  ? "w-6 bg-white"
                   : "w-2 bg-white/35 hover:bg-white/65"
               )}
               onClick={() => api?.scrollTo(index)}
@@ -100,7 +100,7 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
             size="icon"
             aria-label="Previous catalog slide"
             onClick={() => api?.scrollPrev()}
-            className="border-white/15 bg-white text-[#10183c] hover:bg-white/90"
+            className="border-white/15 bg-white text-black hover:bg-white/90"
           >
             <ArrowLeft />
           </Button>
@@ -110,7 +110,7 @@ export function ImageCatalogCarousel({ places }: { places: Place[] }) {
             size="icon"
             aria-label="Next catalog slide"
             onClick={() => api?.scrollNext()}
-            className="border-white/15 bg-white text-[#10183c] hover:bg-white/90"
+            className="border-white/15 bg-white text-black hover:bg-white/90"
           >
             <ArrowRight />
           </Button>

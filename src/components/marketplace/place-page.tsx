@@ -11,7 +11,6 @@ import {
   Image as ImageIcon,
   MapPin,
   MessageSquare,
-  Phone,
   ShieldCheck,
   Sparkles,
   Star,
@@ -30,11 +29,11 @@ import { api } from "../../../convex/_generated/api";
 import { serviceCycleLabel } from "@/lib/booking";
 import {
   captureAttributionFromLocation,
-  encodeAttributionRef,
   type Attribution,
 } from "@/lib/attribution";
 import { findDemoPlace, type Place, type ServiceItem } from "@/lib/demo-data";
-import { LeadCard } from "@/components/marketplace/place/lead-request-card";
+import { RatingChip } from "@/components/marketplace/catalog/rating-chip";
+import { FloatingLeadChat } from "@/components/marketplace/place/floating-lead-chat";
 
 export function PlacePage({
   slug,
@@ -186,7 +185,7 @@ function PlaceView({
     [place]
   );
   const reviewSummary = useMemo(() => summarizeReviews(place.reviews), [place.reviews]);
-  const attributionRef = encodeAttributionRef(attribution);
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -212,9 +211,18 @@ function PlaceView({
 
         <section className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr]">
           <div className="min-w-0">
-            <Badge variant="outline" className="mb-4">
-              {place.city}
-            </Badge>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <Badge variant="secondary" className="gap-1">
+                <MapPin className="size-3" />
+                {place.area}
+              </Badge>
+              {reviewSummary ? (
+                <RatingChip
+                  rating={Number(reviewSummary.average)}
+                  reviewCount={reviewSummary.count}
+                />
+              ) : null}
+            </div>
             <h1 className="max-w-3xl text-4xl font-semibold leading-[1.08] sm:text-5xl">
               {place.name}
             </h1>
@@ -222,39 +230,30 @@ function PlaceView({
             <p className="mt-5 max-w-2xl leading-7 text-muted-foreground">
               {place.description}
             </p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              <Badge variant="secondary" className="gap-1">
-                <MapPin className="size-3" />
-                {place.area}
-              </Badge>
-              {reviewSummary ? (
-                <Badge variant="secondary" className="gap-1">
-                  <Star className="size-3" />
-                  {reviewSummary.average}/5 · {reviewSummary.count} reviews
-                </Badge>
-              ) : null}
-              {place.phone ? <Badge variant="secondary">{place.phone}</Badge> : null}
-              {place.lineUrl ? (
-                <Button asChild variant="outline">
-                  <a
-                    href={withRef(place.lineUrl, attributionRef)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    LINE
-                    <ExternalLink />
-                  </a>
-                </Button>
-              ) : null}
-              {place.facebookUrl ? (
-                <Button asChild variant="outline">
-                  <a href={place.facebookUrl} target="_blank" rel="noreferrer">
-                    Facebook
-                    <ExternalLink />
-                  </a>
-                </Button>
-              ) : null}
+            <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="font-medium text-foreground">Location</span>
+              {place.mapUrl ? (
+                <a
+                  href={place.mapUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-blue-700 underline-offset-4 hover:underline dark:text-blue-400"
+                >
+                  {place.area}
+                  <ExternalLink className="size-3.5" />
+                </a>
+              ) : (
+                <span className="text-muted-foreground">{place.area}</span>
+              )}
             </div>
+            {place.facebookUrl ? (
+              <Button asChild variant="outline" className="mt-4">
+                <a href={place.facebookUrl} target="_blank" rel="noreferrer">
+                  Facebook
+                  <ExternalLink />
+                </a>
+              </Button>
+            ) : null}
             <div className="mt-6 grid gap-3 sm:grid-cols-3">
               <TrustPill icon={<ShieldCheck />} label="Warranty-ready" />
               <TrustPill icon={<Sparkles />} label="Before/after photos" />
@@ -266,10 +265,7 @@ function PlaceView({
           </div>
         </section>
 
-        <ThailandCtaBar
-          place={place}
-          lineUrl={place.lineUrl ? withRef(place.lineUrl, attributionRef) : undefined}
-        />
+        <ThailandCtaBar onChat={() => setChatOpen(true)} />
 
         <ServiceConfidence place={place} />
 
@@ -322,23 +318,18 @@ function PlaceView({
                 attribution={attribution}
               />
             ) : null}
-            <LeadCard
-              place={place}
-              convexReady={convexReady}
-              attribution={attribution}
-              variant={bookableItems.length > 0 ? "secondary" : "primary"}
-            />
           </div>
         </section>
       </div>
+      <FloatingLeadChat
+        place={place}
+        convexReady={convexReady}
+        attribution={attribution}
+        isOpen={chatOpen}
+        onOpenChange={setChatOpen}
+      />
     </main>
   );
-}
-
-function withRef(url: string, ref?: string) {
-  if (!ref) return url;
-  const separator = url.includes("?") ? "&" : "?";
-  return `${url}${separator}ref=${encodeURIComponent(ref)}`;
 }
 
 function summarizeReviews(reviews: Place["reviews"]) {
@@ -365,33 +356,15 @@ function TrustPill({
   );
 }
 
-function ThailandCtaBar({
-  place,
-  lineUrl,
-}: {
-  place: Place;
-  lineUrl?: string;
-}) {
+function ThailandCtaBar({ onChat }: { onChat: () => void }) {
   return (
     <div className="sticky top-3 z-20 mt-6 rounded-lg border border-border bg-background/95 p-2 shadow-sm backdrop-blur md:static md:shadow-none">
-      <div className="grid gap-2 sm:grid-cols-3">
-        {lineUrl ? (
-          <Button asChild>
-            <a href={lineUrl} target="_blank" rel="noreferrer">
-              <MessageSquare />
-              Add LINE
-            </a>
-          </Button>
-        ) : null}
-        {place.phone ? (
-          <Button asChild variant="outline">
-            <a href={`tel:${place.phone}`}>
-              <Phone />
-              Call now
-            </a>
-          </Button>
-        ) : null}
-        <Button asChild variant="secondary">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Button type="button" className="bg-black text-white hover:bg-black/80" onClick={onChat}>
+          <MessageSquare />
+          Chat with us
+        </Button>
+        <Button asChild className="bg-yellow-400 text-black hover:bg-yellow-300">
           <a href="#book">
             <CalendarClock />
             Book online

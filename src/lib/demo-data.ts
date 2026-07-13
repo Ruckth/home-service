@@ -31,6 +31,7 @@ export type Place = {
   description: string;
   city: string;
   area: string;
+  mapUrl?: string;
   phone?: string;
   lineUrl?: string;
   facebookUrl?: string;
@@ -59,6 +60,7 @@ export const demoPlaces: Place[] = [
       "A compact team for urgent home repairs, leak checks, small electrical work, and maintenance visits around central Bangkok.",
     city: "Bangkok",
     area: "Sukhumvit, Silom, Sathorn",
+    mapUrl: "https://maps.google.com/?q=Sukhumvit+Bangkok",
     phone: "02-555-0144",
     lineUrl: "https://line.me/R/ti/p/@homefix",
     facebookUrl: "https://facebook.com",
@@ -132,6 +134,7 @@ export const demoPlaces: Place[] = [
       "Book routine AC cleaning, odor checks, and water-drip fixes with photos before and after each visit.",
     city: "Nonthaburi",
     area: "Rattanathibet, Bang Yai, Ngam Wong Wan",
+    mapUrl: "https://maps.google.com/?q=Rattanathibet+Nonthaburi",
     phone: "089-555-0188",
     lineUrl: "https://line.me/R/ti/p/@cleanair",
     coverImageUrl:
