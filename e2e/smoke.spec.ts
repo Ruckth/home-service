@@ -23,28 +23,26 @@ test.describe("customer routes", () => {
     const errors = trackPageErrors(page);
     await page.goto("/");
     await expect(
-      page.getByPlaceholder(/search plumbing, ac, moving/i)
+      page.getByPlaceholder(/what do you need help with/i)
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: /find local service sellers/i })
+      page.getByRole("heading", { name: /bring a great local service home/i })
     ).toBeVisible();
     await expectNoErrorOverlay(page);
     expect(errors, errors.join("\n")).toHaveLength(0);
   });
 
-  test("quote-first place shows guided quote intake", async ({ page }) => {
+  test("quote-first place opens guided contact intake", async ({ page }) => {
     const errors = trackPageErrors(page);
     await page.goto("/places/bangkok-home-fix");
     await expect(
       page.getByRole("heading", { level: 1, name: /bangkok home fix/i })
     ).toBeVisible();
+    await page.getByRole("button", { name: /^chat with us$/i }).click();
     await expect(
-      page.getByRole("heading", { name: /request a quote/i })
+      page.getByRole("heading", { name: /how can we help/i })
     ).toBeVisible();
-    // Guided intake template chooser is present.
-    await expect(
-      page.getByRole("button", { name: /plumbing \/ leak/i })
-    ).toBeVisible();
+    await expect(page.getByLabel(/what do you need/i)).toBeVisible();
     await expectNoErrorOverlay(page);
     expect(errors, errors.join("\n")).toHaveLength(0);
   });
@@ -135,6 +133,47 @@ test.describe("merchant routes", () => {
     await expect(
       page.getByRole("heading", { name: /checklist and notes/i })
     ).toBeVisible();
+    await expectNoErrorOverlay(page);
+    expect(errors, errors.join("\n")).toHaveLength(0);
+  });
+
+  test("seeded customer Passport paginates assets and timeline", async ({
+    page,
+  }) => {
+    test.skip(
+      !process.env.NEXT_PUBLIC_CONVEX_URL,
+      "requires a seeded Convex deployment (NEXT_PUBLIC_CONVEX_URL not configured)"
+    );
+    const errors = trackPageErrors(page);
+    await page.goto("/admin");
+    const passportLink = page.getByRole("link", {
+      name: /customer passport/i,
+    });
+    await expect(passportLink).toBeVisible();
+    await passportLink.click();
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: /krit \(demo\)|ploy \(demo\)/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /confirmed properties/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /service assets/i })
+    ).toBeVisible();
+    await page.getByRole("button", { name: /load more assets/i }).click();
+    await expect(
+      page
+        .getByRole("heading", { level: 3, name: /kitchen sink|master bedroom ac/i })
+        .first()
+    ).toBeVisible();
+
+    await page.getByRole("tab", { name: /timeline/i }).click();
+    await expect(
+      page.getByRole("heading", { name: /customer timeline/i })
+    ).toBeVisible();
+    await page.getByRole("button", { name: /load more timeline/i }).click();
+    await expect(page.getByText(/passport\.service_evidence\.seeded/i).first()).toBeVisible();
     await expectNoErrorOverlay(page);
     expect(errors, errors.join("\n")).toHaveLength(0);
   });

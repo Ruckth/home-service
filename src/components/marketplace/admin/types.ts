@@ -40,6 +40,7 @@ export type DashboardLead = {
 export type DashboardBooking = {
   _id: string;
   placeId?: string;
+  contactId?: string;
   customerName: string;
   scheduledDate: string;
   arrivalWindowLabel: string;

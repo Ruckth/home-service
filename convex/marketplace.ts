@@ -105,6 +105,7 @@ function addMonths(timestamp: number, months: number) {
 export async function upsertContact(
   ctx: MutationCtx,
   args: {
+    placeId: Id<"places">;
     name?: string;
     customerContact?: string;
     contactChannel?: string;
@@ -112,25 +113,76 @@ export async function upsertContact(
 ) {
   const now = Date.now();
   const contactText = args.customerContact?.trim();
-  let existing: Doc<"contacts"> | null = null;
+  const normalizedEmail = contactText?.includes("@")
+    ? normalizeContactEmail(contactText)
+    : undefined;
+  const normalizedPhone =
+    contactText && !contactText.includes("@")
+      ? normalizeContactPhone(contactText)
+      : undefined;
+  const normalizedLine =
+    args.contactChannel === "line" && contactText
+      ? normalizeContactLine(contactText)
+      : undefined;
 
-  if (contactText && /@/.test(contactText)) {
-    existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_email", (q) => q.eq("email", contactText))
-      .first();
+  const candidates = new Map<string, Doc<"contacts">>();
+  const addCandidates = (rows: Doc<"contacts">[]) => {
+    for (const row of rows) candidates.set(row._id, row);
+  };
+  if (normalizedEmail) {
+    addCandidates(
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_normalized_email", (q) =>
+          q.eq("normalizedEmail", normalizedEmail)
+        )
+        .collect()
+    );
   }
-  if (!existing && contactText) {
-    existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_phone", (q) => q.eq("phone", contactText))
-      .first();
+  if (normalizedPhone) {
+    addCandidates(
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_normalized_phone", (q) =>
+          q.eq("normalizedPhone", normalizedPhone)
+        )
+        .collect()
+    );
   }
-  if (!existing && args.contactChannel === "line" && contactText) {
-    existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_line_user", (q) => q.eq("lineUserId", contactText))
-      .first();
+  if (normalizedLine) {
+    addCandidates(
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_normalized_line", (q) =>
+          q.eq("normalizedLine", normalizedLine)
+        )
+        .collect()
+    );
+  }
+  // Legacy rows may not have normalized keys yet. Exact raw lookups keep them
+  // reusable, but only after the merchant relationship check below.
+  if (contactText) {
+    if (normalizedEmail) {
+      const row = await ctx.db
+        .query("contacts")
+        .withIndex("by_email", (q) => q.eq("email", contactText))
+        .first();
+      if (row) candidates.set(row._id, row);
+    } else {
+      const row = await ctx.db
+        .query("contacts")
+        .withIndex("by_phone", (q) => q.eq("phone", contactText))
+        .first();
+      if (row) candidates.set(row._id, row);
+    }
+  }
+
+  let existing: Doc<"contacts"> | null = null;
+  for (const candidate of candidates.values()) {
+    if (await contactBelongsToPlace(ctx, candidate._id, args.placeId)) {
+      existing = candidate;
+      break;
+    }
   }
 
   const patch = {
@@ -140,6 +192,9 @@ export async function upsertContact(
     ...(args.contactChannel === "line" && contactText
       ? { lineUserId: contactText }
       : {}),
+    normalizedEmail,
+    normalizedPhone,
+    normalizedLine,
     ...(args.contactChannel ? { primaryChannel: args.contactChannel as never } : {}),
     lastSeenAt: now,
   };
@@ -154,6 +209,82 @@ export async function upsertContact(
     firstSeenAt: now,
     bookingCount: 0,
   });
+}
+
+export function normalizeContactEmail(value: string) {
+  const normalized = value.trim().toLowerCase();
+  return normalized || undefined;
+}
+
+export function normalizeContactLine(value: string) {
+  const normalized = value.trim();
+  return normalized || undefined;
+}
+
+export function normalizeContactPhone(value: string) {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return undefined;
+  if (digits.startsWith("66")) return `+${digits}`;
+  if (digits.startsWith("0")) return `+66${digits.slice(1)}`;
+  return `+${digits}`;
+}
+
+async function contactBelongsToPlace(
+  ctx: MutationCtx,
+  contactId: Id<"contacts">,
+  placeId: Id<"places">
+) {
+  const related = await Promise.all([
+    ctx.db
+      .query("leads")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("bookings")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("quotes")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("payments")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("reviews")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("retentionReminders")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("customerServiceCases")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("customerProperties")
+      .withIndex("by_place_contact", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+  ]);
+  return related.some(Boolean);
 }
 
 type NotificationType = Doc<"notifications">["type"];
@@ -479,6 +610,7 @@ export const createLead = mutation({
   },
   handler: async (ctx, args) => {
     const contactId = await upsertContact(ctx, {
+      placeId: args.placeId,
       name: args.customerName,
       customerContact: args.customerContact,
       contactChannel: args.contactChannel,
@@ -579,6 +711,7 @@ export const createBooking = mutation({
     const status = model === "instant" ? "confirmed" : "requested";
     const now = Date.now();
     const contactId = await upsertContact(ctx, {
+      placeId: args.placeId,
       name: args.customerName,
       customerContact: args.customerContact,
       contactChannel: args.contactChannel,
