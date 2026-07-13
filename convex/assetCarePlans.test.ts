@@ -453,6 +453,99 @@ describe("asset care plans: lifecycle + dashboard", () => {
   });
 });
 
+describe("asset care plans: reminder-path exclusivity", () => {
+  test("scheduling is rejected once the generic reminder already reached the customer", async () => {
+    const t = convexTest(schema, modules);
+    const placeId = await seedPlace(t, "care-exclusive-sent");
+    const owner = await ownerOf(t, placeId, "owner-care-exclusive-sent");
+    const contactId = await insertContact(t, "+66801110010");
+    const fx = await seedCareFixture(t, placeId, contactId);
+    await t.run(async (ctx) => ctx.db.patch(fx.reminderId, { status: "sent" }));
+
+    await expect(
+      owner.mutation(api.assetCarePlans.scheduleCarePlan, {
+        placeId,
+        planId: fx.planId,
+        dueAt: Date.now() + DAY,
+      })
+    ).rejects.toThrow(/already reached/i);
+  });
+
+  test("payment does not create a generic reminder when a treatment plan exists", async () => {
+    const previousFlag = process.env.ALLOW_UNAUTHENTICATED_OPS;
+    process.env.ALLOW_UNAUTHENTICATED_OPS = "1";
+    try {
+      const t = convexTest(schema, modules);
+      const placeId = await seedPlace(t, "care-exclusive-payment");
+      await ownerOf(t, placeId, "owner-care-exclusive-payment");
+      const contactId = await insertContact(t, "+66801110011");
+      const fx = await seedCareFixture(t, placeId, contactId);
+      // Remove the fixture's premade generic reminder so payment decides.
+      await t.run(async (ctx) => {
+        await ctx.db.delete(fx.reminderId);
+        await ctx.db.delete(fx.genericNotificationId);
+      });
+
+      await t.mutation(api.marketplace.collectPayment, {
+        bookingId: fx.bookingId,
+        method: "promptpay",
+      });
+      const reminders = await t.run(async (ctx) =>
+        ctx.db
+          .query("retentionReminders")
+          .withIndex("by_booking", (q) => q.eq("bookingId", fx.bookingId))
+          .collect()
+      );
+      expect(reminders).toHaveLength(0);
+    } finally {
+      if (previousFlag === undefined) delete process.env.ALLOW_UNAUTHENTICATED_OPS;
+      else process.env.ALLOW_UNAUTHENTICATED_OPS = previousFlag;
+    }
+  });
+
+  test("late opt-out at delivery time syncs the ledger and dismisses the plan", async () => {
+    const t = convexTest(schema, modules);
+    const placeId = await seedPlace(t, "care-late-optout");
+    const owner = await ownerOf(t, placeId, "owner-care-late-optout");
+    const contactId = await insertContact(t, "+66801110012");
+    const fx = await seedCareFixture(t, placeId, contactId);
+    await owner.mutation(api.assetCarePlans.scheduleCarePlan, {
+      placeId,
+      planId: fx.planId,
+      dueAt: Date.now() - 1000,
+    });
+    await t.mutation(internal.assetCarePlans.processDueCarePlans, {});
+    // Opt out AFTER the message was queued but before delivery claim.
+    await t.run(async (ctx) => ctx.db.patch(contactId, { optOut: true }));
+    const notification = (await t.run(async (ctx) =>
+      ctx.db
+        .query("notifications")
+        .withIndex("by_place", (q) => q.eq("placeId", placeId))
+        .collect()
+    )).find((n) => n.type === "asset_care_reminder")!;
+    // Force the notification due so the claim runs now.
+    await t.run(async (ctx) =>
+      ctx.db.patch(notification._id, { scheduledAt: Date.now() - 1000 })
+    );
+    const claim = await t.mutation(internal.notificationQueue.claim, {
+      notificationId: notification._id,
+    });
+    expect(claim.kind).toBe("skipped");
+
+    const state = await t.run(async (ctx) => ({
+      plan: await ctx.db.get(fx.planId),
+      run: await ctx.db
+        .query("automationRuns")
+        .withIndex("by_dedupe", (q) =>
+          q.eq("placeId", placeId).eq("dedupeKey", `asset_care_reminder:${fx.planId}`)
+        )
+        .unique(),
+    }));
+    expect(state.plan!.status).toBe("dismissed");
+    expect(state.run!).toMatchObject({ status: "suppressed", reason: "opt_out" });
+  });
+});
+
 describe("asset care plans: Book Again conversion", () => {
   test("a booking created from a care token converts the plan exactly once", async () => {
     const t = convexTest(schema, modules);
@@ -534,6 +627,82 @@ describe("asset care plans: Book Again conversion", () => {
     expect(repeat.bookAgainConversion).toBe("care_plan");
     const still = await t.run(async (ctx) => ctx.db.get(fx.planId));
     expect(still!.convertedBookingId).toBe(result.bookingId);
+  });
+
+  test("an unrelated service booking with the token does not convert the plan", async () => {
+    const t = convexTest(schema, modules);
+    const placeId = await seedPlace(t, "care-convert-mismatch");
+    const owner = await ownerOf(t, placeId, "owner-care-convert-mismatch");
+    const contactId = await insertContact(t, "+66801110013");
+    const fx = await seedCareFixture(t, placeId, contactId);
+    // Give the plan's source booking an explicit item so matching applies.
+    const acItemId = await t.run(async (ctx) =>
+      ctx.db.insert("items", {
+        placeId,
+        title: "AC deep clean",
+        category: "Air conditioning",
+        description: "",
+        priceLabel: "From THB 900",
+        imageUrl: "https://example.com/item.jpg",
+        isActive: true,
+        createdAt: Date.now(),
+        booking: {
+          bookingModel: "instant",
+          pricePath: "fixed_price",
+          priceUnit: "per_unit",
+          basePrice: 900,
+          currency: "THB",
+          durationMinutes: 90,
+          recurringEnabled: false,
+        },
+      })
+    );
+    const otherItemId = await t.run(async (ctx) =>
+      ctx.db.insert("items", {
+        placeId,
+        title: "Drain unblocking",
+        category: "Plumbing",
+        description: "",
+        priceLabel: "From THB 1200",
+        imageUrl: "https://example.com/item2.jpg",
+        isActive: true,
+        createdAt: Date.now(),
+        booking: {
+          bookingModel: "instant",
+          pricePath: "fixed_price",
+          priceUnit: "per_unit",
+          basePrice: 1200,
+          currency: "THB",
+          durationMinutes: 90,
+          recurringEnabled: false,
+        },
+      })
+    );
+    await t.run(async (ctx) => ctx.db.patch(fx.bookingId, { itemId: acItemId }));
+    const plan = await owner.mutation(api.assetCarePlans.scheduleCarePlan, {
+      placeId,
+      planId: fx.planId,
+      dueAt: Date.now() + DAY,
+    });
+
+    const result = await t.mutation(api.marketplace.createBooking, {
+      placeId,
+      itemId: otherItemId,
+      customerName: "Ploy",
+      customerContact: "+66801110013",
+      contactChannel: "phone",
+      scheduledDate: "2026-08-20",
+      arrivalWindowStart: "09:00",
+      arrivalWindowEnd: "12:00",
+      arrivalWindowLabel: "Morning 09:00-12:00",
+      bookingInput: { unitCount: 1 },
+      recurrence: "one_off",
+      bookAgainToken: plan.bookAgainToken!,
+    });
+    expect(result.bookAgainConversion).toBeNull();
+    const untouched = await t.run(async (ctx) => ctx.db.get(fx.planId));
+    expect(untouched!.status).toBe("scheduled");
+    expect(untouched!.convertedBookingId).toBeUndefined();
   });
 
   test("a generic reminder token still converts the retention reminder", async () => {

@@ -84,6 +84,38 @@ async function cancelQueuedCareNotifications(
   }
 }
 
+// Reminder-path exclusivity lookup: the treatment care plan attached to a
+// booking's asset events, if any. Used by the generic-reminder creation path
+// to keep one completed service in exactly one reminder path.
+export async function findTreatmentCarePlanForBooking(
+  ctx: QueryCtx | MutationCtx,
+  placeId: Id<"places">,
+  bookingId: Id<"bookings">
+): Promise<Doc<"assetCarePlans"> | null> {
+  const events = await ctx.db
+    .query("assetServiceEvents")
+    .withIndex("by_booking", (q) => q.eq("bookingId", bookingId))
+    .collect();
+  for (const event of events) {
+    if (event.placeId !== placeId) continue;
+    const plan = await ctx.db
+      .query("assetCarePlans")
+      .withIndex("by_place_dedupe", (q) =>
+        q.eq("placeId", placeId).eq("dedupeKey", `care:${event.dedupeKey}`)
+      )
+      .first();
+    if (
+      plan &&
+      plan.experimentPath === "treatment" &&
+      plan.status !== "cancelled" &&
+      plan.status !== "dismissed"
+    ) {
+      return plan;
+    }
+  }
+  return null;
+}
+
 // One completed service enters exactly one reminder path (Phase 0 contract):
 // activating an asset care plan dismisses the generic retention reminder that
 // the same booking created, and cancels its queued book-again message.
@@ -174,6 +206,22 @@ async function scheduleCore(
       code: "INVALID",
       message: "A due date is required to schedule a care plan.",
     });
+  }
+  // Path exclusivity: if the generic reminder for this work already reached
+  // the customer (sent/converted), the asset path must not message them too.
+  const sourceBooking = await planBooking(ctx, plan);
+  if (sourceBooking) {
+    const reminders = await ctx.db
+      .query("retentionReminders")
+      .withIndex("by_booking", (q) => q.eq("bookingId", sourceBooking._id))
+      .collect();
+    if (reminders.some((r) => r.status === "sent" || r.status === "converted")) {
+      throw new ConvexError({
+        code: "INVALID",
+        message:
+          "The generic reminder for this work already reached the customer; dismiss this plan instead of double-messaging.",
+      });
+    }
   }
   const now = Date.now();
   await ctx.db.patch(plan._id, {
@@ -566,6 +614,16 @@ export async function markBookAgainConverted(
   if (plan && plan.placeId === args.placeId) {
     if (plan.status === "converted") return "care_plan";
     if (!["scheduled", "sent", "paused", "draft"].includes(plan.status)) return null;
+    // Attribution guard: only a booking for the same service as the plan's
+    // source work converts the plan. An unrelated booking at the merchant
+    // stays an independent record and leaves the plan active.
+    const sourceBooking = await planBooking(ctx, plan);
+    if (sourceBooking?.itemId) {
+      const newBooking = await ctx.db.get(args.bookingId);
+      if (newBooking?.itemId && newBooking.itemId !== sourceBooking.itemId) {
+        return null;
+      }
+    }
     const now = Date.now();
     await ctx.db.patch(plan._id, {
       status: "converted",

@@ -570,6 +570,10 @@ export default defineSchema({
     rating: v.optional(v.number()),
     comment: v.optional(v.string()),
     status: v.union(v.literal("requested"), v.literal("submitted")),
+    // Public-review invitation tracking (Passport Phase 4). Request and click
+    // are tracked; a posted public review is NEVER inferred from either.
+    destinationInvitedAt: v.optional(v.number()),
+    destinationClickedAt: v.optional(v.number()),
     createdAt: v.number(),
     submittedAt: v.optional(v.number()),
   })
@@ -618,11 +622,53 @@ export default defineSchema({
     priority: v.union(v.literal("low"), v.literal("normal"), v.literal("high")),
     status: v.union(v.literal("open"), v.literal("resolved")),
     summary: v.string(),
+    // --- Recovery accountability (Passport Phase 4) ---------------------
+    // Owner is assigned when the case opens; first human contact is due
+    // within one business day and recorded once in firstRespondedAt.
+    ownerUserId: v.optional(v.id("users")),
+    assignedAt: v.optional(v.number()),
+    responseDueAt: v.optional(v.number()),
+    firstRespondedAt: v.optional(v.number()),
+    firstRespondedByUserId: v.optional(v.id("users")),
+    // A case cannot become resolved without a resolution code.
+    resolutionCode: v.optional(
+      v.union(
+        v.literal("apology"),
+        v.literal("redo_visit"),
+        v.literal("partial_refund"),
+        v.literal("full_refund"),
+        v.literal("goodwill_credit"),
+        v.literal("no_fault_found"),
+        v.literal("customer_unreachable"),
+        v.literal("escalated")
+      )
+    ),
+    // Integer minor units, only for refund/goodwill resolutions.
+    goodwillAmount: v.optional(v.number()),
+    // Customer-visible follow-up note (what the customer was told).
+    followUpNote: v.optional(v.string()),
+    resolvedByUserId: v.optional(v.id("users")),
+    // 7-day outcome check after resolution.
+    outcomeCheckAt: v.optional(v.number()),
+    outcome: v.optional(
+      v.union(
+        v.literal("resolved"),
+        v.literal("no_response"),
+        v.literal("rebooked"),
+        v.literal("refunded"),
+        v.literal("escalated")
+      )
+    ),
+    outcomeAt: v.optional(v.number()),
     createdAt: v.number(),
     resolvedAt: v.optional(v.number()),
   })
     .index("by_place", ["placeId"])
     .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
+    .index("by_place_status", ["placeId", "status"])
+    // Review-eligibility gate: "is there an open recovery case for this
+    // booking" must be a direct lookup.
+    .index("by_booking", ["bookingId"])
     // Post-payment review submission looks up "is there already an open case
     // for this review" by reviewId; this index makes that a direct lookup
     // instead of scanning every open case across every place.
@@ -966,7 +1012,9 @@ export default defineSchema({
     .index("by_place", ["placeId"])
     .index("by_asset_occurred", ["assetId", "occurredAt"])
     .index("by_place_contact_occurred", ["placeId", "contactId", "occurredAt"])
-    .index("by_place_dedupe", ["placeId", "dedupeKey"]),
+    .index("by_place_dedupe", ["placeId", "dedupeKey"])
+    // Reminder-path exclusivity checks look up a booking's asset events.
+    .index("by_booking", ["bookingId"]),
   // Phase 3 storage contract only. Phase 1 never inserts rows or messages.
   assetCarePlans: defineTable({
     placeId: v.id("places"),

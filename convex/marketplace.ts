@@ -13,7 +13,10 @@ import {
 } from "../src/lib/booking";
 import { nextDeliverableTime } from "./quietHours";
 import { requireUnauthenticatedOpsEnabled } from "./demoOps";
-import { markBookAgainConverted } from "./assetCarePlans";
+import {
+  findTreatmentCarePlanForBooking,
+  markBookAgainConverted,
+} from "./assetCarePlans";
 import { recordJobAssetCloseouts } from "./passportCloseout";
 import {
   assetCloseoutArg,
@@ -1807,6 +1810,16 @@ async function ensurePostPaymentRecords(
     .withIndex("by_booking", (q) => q.eq("bookingId", booking._id))
     .first();
   if (existingRetention) return;
+
+  // Reminder-path exclusivity (Passport Phase 3): if this booking's closeout
+  // drafted a treatment care plan, the asset path owns the follow-up message
+  // and no generic reminder is created for the same work.
+  const treatmentPlan = await findTreatmentCarePlanForBooking(
+    ctx,
+    booking.placeId,
+    booking._id
+  );
+  if (treatmentPlan) return;
 
   const item = booking.itemId ? await ctx.db.get(booking.itemId) : null;
   const interval =
