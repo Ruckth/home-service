@@ -10,6 +10,9 @@ Start here for the shared concepts, then read the per-module docs:
 - [Electrical](./electrical.md)
 - [Cleaning](./cleaning.md)
 - [Moving](./moving.md)
+- [Customer Care Passport feature plan](./customer-care-passport-plan.md) —
+  customer/property/asset history, post-service review recovery, and repeat
+  care for HVAC and plumbing merchants.
 
 > Sources for the operational patterns below are field-service and marketplace
 > writeups (ServiceTitan, Workiz, Housecall Pro, Supermove/Elromco moving guides,

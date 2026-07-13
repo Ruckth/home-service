@@ -7,6 +7,7 @@ import {
   Database,
   ExternalLink,
   Loader2,
+  NotebookTabs,
   Wrench,
 } from "lucide-react";
 import { useMutation, useQuery } from "convex/react";
@@ -26,12 +27,16 @@ export function DemoSeedBar({ convexReady }: { convexReady: boolean }) {
   );
   const placeSlug =
     seedInfo && "placeSlug" in seedInfo ? seedInfo.placeSlug : undefined;
+  const passportContactId =
+    seedInfo && "passportContactId" in seedInfo
+      ? seedInfo.passportContactId
+      : undefined;
 
   async function runSeed() {
     if (!convexReady) return;
     setState("seeding");
     try {
-      await seedDemoWorkflow({});
+      await seedDemoWorkflow({ reset: seeded });
       setState("done");
     } catch {
       setState("error");
@@ -79,6 +84,14 @@ export function DemoSeedBar({ convexReady }: { convexReady: boolean }) {
               <Link href={`/places/${placeSlug}`}>
                 Demo place
                 <ExternalLink />
+              </Link>
+            </Button>
+          ) : null}
+          {seeded && passportContactId ? (
+            <Button asChild size="sm" variant="ghost">
+              <Link href={`/admin/customers/${passportContactId}`}>
+                <NotebookTabs />
+                Customer Passport
               </Link>
             </Button>
           ) : null}

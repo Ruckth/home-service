@@ -66,6 +66,40 @@ const membershipStatus = v.union(
   v.literal("revoked")
 );
 
+const passportPropertyType = v.union(
+  v.literal("condo"),
+  v.literal("house"),
+  v.literal("townhome"),
+  v.literal("shop"),
+  v.literal("office"),
+  v.literal("other")
+);
+
+const passportAssetCategory = v.union(
+  v.literal("hvac_ac_unit"),
+  v.literal("plumbing_fixture"),
+  v.literal("plumbing_system")
+);
+
+const passportAssetDetails = v.union(
+  v.object({
+    kind: v.literal("hvac_ac_unit"),
+    unitType: v.optional(v.string()),
+    capacityBtu: v.optional(v.number()),
+    refrigerant: v.optional(v.string()),
+  }),
+  v.object({
+    kind: v.literal("plumbing_fixture"),
+    fixtureType: v.optional(v.string()),
+    material: v.optional(v.string()),
+  }),
+  v.object({
+    kind: v.literal("plumbing_system"),
+    systemType: v.optional(v.string()),
+    material: v.optional(v.string()),
+  })
+);
+
 // Structured lost reasons so the funnel can report *why* leads die instead of
 // only counting them. `other` carries a free-text note.
 const lostReasonCode = v.union(
@@ -253,6 +287,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_place", ["placeId"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
     .index("by_status", ["status"])
     .index("by_contact", ["contactId"])
     .index("by_source", ["source"])
@@ -304,6 +339,7 @@ export default defineSchema({
   })
     .index("by_place", ["placeId"])
     .index("by_place_scheduled", ["placeId", "scheduledDate"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
     .index("by_item", ["itemId"])
     .index("by_status", ["status"])
     .index("by_contact", ["contactId"])
@@ -313,6 +349,9 @@ export default defineSchema({
     phone: v.optional(v.string()),
     lineUserId: v.optional(v.string()),
     email: v.optional(v.string()),
+    normalizedPhone: v.optional(v.string()),
+    normalizedEmail: v.optional(v.string()),
+    normalizedLine: v.optional(v.string()),
     primaryChannel: v.optional(contactChannel),
     firstSeenAt: v.number(),
     lastSeenAt: v.number(),
@@ -326,7 +365,10 @@ export default defineSchema({
   })
     .index("by_phone", ["phone"])
     .index("by_line_user", ["lineUserId"])
-    .index("by_email", ["email"]),
+    .index("by_email", ["email"])
+    .index("by_normalized_phone", ["normalizedPhone"])
+    .index("by_normalized_email", ["normalizedEmail"])
+    .index("by_normalized_line", ["normalizedLine"]),
   conversations: defineTable({
     contactId: v.optional(v.id("contacts")),
     leadId: v.optional(v.id("leads")),
@@ -418,6 +460,7 @@ export default defineSchema({
   })
     .index("by_place", ["placeId"])
     .index("by_lead", ["leadId"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
     .index("by_status", ["status"])
     .index("by_token", ["token"]),
   technicians: defineTable({
@@ -478,6 +521,7 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
   })
     .index("by_place", ["placeId"])
+    .index("by_place_completed_at", ["placeId", "completedAt"])
     .index("by_booking", ["bookingId"])
     // Technician "today" boards filter a place's jobs down to the small set
     // of in-flight statuses; this compound index lets that read each status
@@ -510,7 +554,8 @@ export default defineSchema({
   })
     .index("by_place", ["placeId"])
     .index("by_booking", ["bookingId"])
-    .index("by_status", ["status"]),
+    .index("by_status", ["status"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"]),
   reviews: defineTable({
     placeId: v.id("places"),
     bookingId: v.optional(v.id("bookings")),
@@ -529,6 +574,8 @@ export default defineSchema({
     submittedAt: v.optional(v.number()),
   })
     .index("by_place", ["placeId"])
+    .index("by_place_created_at", ["placeId", "createdAt"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
     .index("by_booking", ["bookingId"])
     .index("by_token", ["token"])
     .index("by_status", ["status"]),
@@ -551,6 +598,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_place", ["placeId"])
+    .index("by_place_created_at", ["placeId", "createdAt"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
     .index("by_booking", ["bookingId"])
     .index("by_due", ["dueAt"])
     .index("by_token", ["bookAgainToken"])
@@ -573,6 +622,7 @@ export default defineSchema({
     resolvedAt: v.optional(v.number()),
   })
     .index("by_place", ["placeId"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
     // Post-payment review submission looks up "is there already an open case
     // for this review" by reviewId; this index makes that a direct lookup
     // instead of scanning every open case across every place.
@@ -667,6 +717,10 @@ export default defineSchema({
   // backbone for lead stage history and export/authorization audit trails.
   auditEvents: defineTable({
     placeId: v.id("places"),
+    contactId: v.optional(v.id("contacts")),
+    propertyId: v.optional(v.id("customerProperties")),
+    assetId: v.optional(v.id("serviceAssets")),
+    sourceKey: v.optional(v.string()),
     actorUserId: v.optional(v.id("users")),
     actorName: v.optional(v.string()),
     // The entity this event is about, e.g. ("leads", <leadId>).
@@ -680,7 +734,9 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_place", ["placeId", "createdAt"])
-    .index("by_entity", ["entityTable", "entityId"]),
+    .index("by_entity", ["entityTable", "entityId"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"])
+    .index("by_place_source", ["placeId", "sourceKey"]),
   // Follow-up tasks attached to a lead/customer (call back, send photos, etc.).
   leadTasks: defineTable({
     placeId: v.id("places"),
@@ -807,6 +863,138 @@ export default defineSchema({
     // rule="referral_invite" rows) as a direct point lookup instead of
     // collecting every automation run ever issued for the rule.
     .index("by_rule_reason", ["placeId", "rule", "reason"]),
+  // Customer Care Passport configuration. Exactly one row per place (enforced by
+  // the upsert in convex/customerCarePassport.ts); a place with no row is simply
+  // disabled and reads back the defaults. Locale/timezone are pinned literals
+  // for the Thailand pilot rather than free strings, so a widening of the
+  // supported set has to go through a schema change.
+  customerCarePassportSettings: defineTable({
+    placeId: v.id("places"),
+    enabled: v.boolean(),
+    customerMessageLocale: v.literal("th"),
+    fallbackLocale: v.literal("en"),
+    timezone: v.literal("Asia/Bangkok"),
+    // Share of eligible customers routed to the treatment arm, 0–100 integer.
+    treatmentAllocationPercent: v.number(),
+    // Where a satisfied customer is sent to leave a review. `url` is always
+    // https (validated on write).
+    reviewDestination: v.optional(
+      v.object({ label: v.string(), url: v.string() })
+    ),
+    updatedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_place", ["placeId"]),
+  customerProperties: defineTable({
+    placeId: v.id("places"),
+    contactId: v.id("contacts"),
+    label: v.string(),
+    confirmedAddress: v.string(),
+    area: v.optional(v.string()),
+    propertyType: passportPropertyType,
+    accessNotes: v.optional(v.string()),
+    createdByUserId: v.optional(v.id("users")),
+    updatedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    archivedAt: v.optional(v.number()),
+    archivedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_place_contact", ["placeId", "contactId"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"]),
+  serviceAssets: defineTable({
+    placeId: v.id("places"),
+    propertyId: v.id("customerProperties"),
+    contactId: v.id("contacts"),
+    category: passportAssetCategory,
+    displayName: v.string(),
+    location: v.string(),
+    status: v.union(
+      v.literal("active"),
+      v.literal("inactive"),
+      v.literal("retired")
+    ),
+    manufacturer: v.optional(v.string()),
+    model: v.optional(v.string()),
+    serialNumber: v.optional(v.string()),
+    installedAt: v.optional(v.number()),
+    warrantyEndsAt: v.optional(v.number()),
+    notes: v.optional(v.string()),
+    details: passportAssetDetails,
+    createdByUserId: v.optional(v.id("users")),
+    updatedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    archivedAt: v.optional(v.number()),
+    archivedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_property", ["propertyId"])
+    .index("by_place_property", ["placeId", "propertyId"])
+    .index("by_place_contact_created", ["placeId", "contactId", "createdAt"]),
+  assetServiceEvents: defineTable({
+    placeId: v.id("places"),
+    contactId: v.id("contacts"),
+    propertyId: v.id("customerProperties"),
+    assetId: v.id("serviceAssets"),
+    bookingId: v.optional(v.id("bookings")),
+    jobId: v.optional(v.id("jobs")),
+    paymentId: v.optional(v.id("payments")),
+    serviceType: v.string(),
+    diagnosis: v.optional(v.string()),
+    workPerformed: v.string(),
+    materials: v.optional(v.array(v.string())),
+    beforePhotoUrls: v.array(v.string()),
+    afterPhotoUrls: v.array(v.string()),
+    recommendation: v.optional(v.string()),
+    actorUserId: v.optional(v.id("users")),
+    actorTechnicianId: v.optional(v.id("technicians")),
+    amendmentOfEventId: v.optional(v.id("assetServiceEvents")),
+    dedupeKey: v.string(),
+    sourceTable: v.string(),
+    sourceId: v.string(),
+    occurredAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_asset_occurred", ["assetId", "occurredAt"])
+    .index("by_place_contact_occurred", ["placeId", "contactId", "occurredAt"])
+    .index("by_place_dedupe", ["placeId", "dedupeKey"]),
+  // Phase 3 storage contract only. Phase 1 never inserts rows or messages.
+  assetCarePlans: defineTable({
+    placeId: v.id("places"),
+    contactId: v.id("contacts"),
+    propertyId: v.id("customerProperties"),
+    assetId: v.id("serviceAssets"),
+    sourceServiceEventId: v.optional(v.id("assetServiceEvents")),
+    cadence: v.union(
+      v.literal("default"),
+      v.literal("custom_date"),
+      v.literal("no_follow_up")
+    ),
+    dueAt: v.optional(v.number()),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("scheduled"),
+      v.literal("sent"),
+      v.literal("converted"),
+      v.literal("dismissed"),
+      v.literal("cancelled")
+    ),
+    experimentPath: v.union(v.literal("treatment"), v.literal("control")),
+    assignmentKey: v.string(),
+    dedupeKey: v.string(),
+    bookAgainToken: v.optional(v.string()),
+    convertedBookingId: v.optional(v.id("bookings")),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_place", ["placeId"])
+    .index("by_asset", ["assetId"])
+    .index("by_place_contact_due", ["placeId", "contactId", "dueAt"])
+    .index("by_place_dedupe", ["placeId", "dedupeKey"]),
   dashboardMetrics: defineTable({
     placeId: v.optional(v.id("places")),
     period: v.string(),

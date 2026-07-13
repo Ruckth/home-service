@@ -13,6 +13,10 @@ export type WorkspaceRole = Doc<"memberships">["role"];
 export type Permission =
   | "workspace.manage_members"
   | "workspace.manage_settings"
+  | "passport.settings.read"
+  | "passport.customer.read"
+  | "passport.customer.write"
+  | "passport.job_context"
   | "leads.read"
   | "leads.write"
   | "leads.export"
@@ -37,6 +41,9 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, readonly Permission[]> = {
   owner: [
     "workspace.manage_members",
     "workspace.manage_settings",
+    "passport.settings.read",
+    "passport.customer.read",
+    "passport.customer.write",
     "leads.read",
     "leads.write",
     "leads.export",
@@ -51,6 +58,9 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, readonly Permission[]> = {
     "reports.read",
   ],
   dispatcher: [
+    "passport.settings.read",
+    "passport.customer.read",
+    "passport.customer.write",
     "leads.read",
     "leads.write",
     "leads.export",
@@ -65,7 +75,14 @@ export const ROLE_PERMISSIONS: Record<WorkspaceRole, readonly Permission[]> = {
   ],
   // Field staff: read the CRM/schedule, see and update the job they run, but
   // cannot assign work, complete-override, touch money, or manage retention.
-  technician: ["leads.read", "schedule.read", "jobs.read", "jobs.field"],
+  technician: [
+    "passport.settings.read",
+    "passport.job_context",
+    "leads.read",
+    "schedule.read",
+    "jobs.read",
+    "jobs.field",
+  ],
 };
 
 // Pure predicate — unit-testable without a database.

@@ -109,6 +109,7 @@ export const createManualLead = mutation({
     }
 
     const contactId = await upsertContact(ctx, {
+      placeId: args.placeId,
       name: args.customerName,
       customerContact: args.customerContact,
       contactChannel: args.contactChannel,

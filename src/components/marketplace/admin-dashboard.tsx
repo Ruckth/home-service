@@ -315,6 +315,9 @@ export function AdminDashboard() {
               meta: `${booking.itemTitle || "Service"} · ${booking.scheduledDate} · ${booking.arrivalWindowLabel} · ${formatCurrency(booking.priceTotal, booking.currency)}`,
               status: booking.status,
               priority: booking.status === "requested" ? "high" : "normal",
+              href: booking.contactId
+                ? `/admin/customers/${booking.contactId}`
+                : undefined,
             }))}
           />
           <StagePanel
