@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   ClipboardList,
   Filter,
+  HeartPulse,
   MessageSquare,
   Repeat,
   Send,
@@ -53,6 +54,160 @@ import {
   unpaidCompleted,
 } from "@/components/marketplace/admin/dashboard-data";
 import type { DashboardData, OpsActions } from "@/components/marketplace/admin/types";
+
+const RESOLUTION_OPTIONS = [
+  { value: "apology", label: "Apology" },
+  { value: "redo_visit", label: "Redo visit" },
+  { value: "partial_refund", label: "Partial refund" },
+  { value: "full_refund", label: "Full refund" },
+  { value: "goodwill_credit", label: "Goodwill credit" },
+  { value: "no_fault_found", label: "No fault found" },
+  { value: "customer_unreachable", label: "Customer unreachable" },
+  { value: "escalated", label: "Escalated" },
+] as const;
+
+const OUTCOME_OPTIONS = [
+  { value: "resolved", label: "Resolved" },
+  { value: "no_response", label: "No response" },
+  { value: "rebooked", label: "Rebooked" },
+  { value: "refunded", label: "Refunded" },
+  { value: "escalated", label: "Escalated" },
+] as const;
+
+function RecoveryResolveControl({
+  disabled,
+  onResolve,
+}: {
+  disabled: boolean;
+  onResolve: (code: string) => void;
+}) {
+  const [code, setCode] = useState("");
+  return (
+    <span className="flex items-center gap-1">
+      <select
+        aria-label="Resolution code"
+        className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+        value={code}
+        onChange={(event) => setCode(event.target.value)}
+      >
+        <option value="" disabled>
+          Resolution…
+        </option>
+        {RESOLUTION_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled || !code}
+        onClick={() => onResolve(code)}
+      >
+        Resolve
+      </Button>
+    </span>
+  );
+}
+
+function RecoveryOutcomeControl({
+  disabled,
+  onRecord,
+}: {
+  disabled: boolean;
+  onRecord: (outcome: string) => void;
+}) {
+  const [outcome, setOutcome] = useState("");
+  return (
+    <span className="flex items-center gap-1">
+      <select
+        aria-label="7-day outcome"
+        className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+        value={outcome}
+        onChange={(event) => setOutcome(event.target.value)}
+      >
+        <option value="" disabled>
+          Outcome…
+        </option>
+        {OUTCOME_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={disabled || !outcome}
+        onClick={() => onRecord(outcome)}
+      >
+        Record
+      </Button>
+    </span>
+  );
+}
+
+type RateShape = { numerator: number; denominator: number; rate: number | null };
+
+type PassportReportData = {
+  report: {
+    assetCoverage: RateShape & { drilldown: { uncoveredJobIds: string[] } };
+    carePlans: {
+      treatment: { drafted: number; sent: number; converted: number; conversion: RateShape };
+      control: { drafted: number; sent: number; converted: number; conversion: RateShape };
+      genericReminderConversion: RateShape;
+    };
+    recovery: {
+      opened: number;
+      ownedRate: RateShape;
+      firstResponseWithinSla: RateShape;
+      resolvedWithCode: RateShape;
+      outcomeChecksDue: number;
+    };
+    reviewFunnel: {
+      requested: number;
+      submitted: number;
+      positive: number;
+      destinationInvited: number;
+      destinationClicked: number;
+    };
+  };
+  reconciliation: {
+    reconciled: boolean;
+    rows: Array<{ metric: string; primary: number; secondary: number; reconciled: boolean }>;
+  };
+};
+
+function formatRate(rate: RateShape) {
+  return rate.rate === null
+    ? "–"
+    : `${Math.round(rate.rate * 100)}% (${rate.numerator}/${rate.denominator})`;
+}
+
+type CareDuePlan = {
+  id: string;
+  status: string;
+  serviceLabel: string | null;
+  dueAt: number | null;
+  experimentPath: "treatment" | "control";
+  asset: { displayName: string; location: string } | null;
+  property: { label: string } | null;
+  contact: { name: string; optOut: boolean } | null;
+};
+
+type CareDueData = {
+  enabled: boolean;
+  now: number;
+  counts: {
+    overdue: number;
+    dueSoon: number;
+    paused: number;
+    drafts: number;
+    converted: number;
+  } | null;
+  plans: CareDuePlan[];
+};
 
 // Per-row action state + operational event log. Keeps action feedback local to
 // the row and records a lightweight audit trail operators can scan.
@@ -102,9 +257,18 @@ export function AdminDashboard() {
   const updateRetentionReminderStatus = useMutation(
     api.marketplace.updateRetentionReminderStatus
   );
-  const resolveCustomerServiceCase = useMutation(
-    api.marketplace.resolveCustomerServiceCase
+  const demoRecoveryCaseAction = useMutation(
+    api.serviceRecovery.demoRecoveryCaseAction
   );
+  const careDue = useQuery(
+    api.assetCarePlans.listDemoCareDue,
+    convexReady ? {} : "skip"
+  ) as CareDueData | null | undefined;
+  const passportReport = useQuery(
+    api.passportReporting.getDemoPassportReport,
+    convexReady ? {} : "skip"
+  ) as PassportReportData | null | undefined;
+  const demoCarePlanAction = useMutation(api.assetCarePlans.demoCarePlanAction);
   const [statusFilter, setStatusFilter] = useState("all");
   const [sourceFilter, setSourceFilter] = useState("");
   const [campaignFilter, setCampaignFilter] = useState("");
@@ -225,6 +389,66 @@ export function AdminDashboard() {
         <FunnelStrip dashboard={dashboard} />
         <KpiGrid dashboard={dashboard} />
 
+        {passportReport ? (
+          <Card className="mt-6 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HeartPulse className="size-4" />
+                <h2 className="font-semibold">Passport pilot report</h2>
+              </div>
+              <Badge
+                variant={passportReport.reconciliation.reconciled ? "default" : "destructive"}
+              >
+                {passportReport.reconciliation.reconciled
+                  ? "Metrics reconcile"
+                  : `${passportReport.reconciliation.rows.filter((r) => !r.reconciled).length} reconciliation issues`}
+              </Badge>
+            </div>
+            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Asset history coverage</p>
+                <p className="mt-1 font-medium">
+                  {formatRate(passportReport.report.assetCoverage)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Completed jobs with an asset attached (target ≥80%)
+                </p>
+              </div>
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Care conversion (treatment)</p>
+                <p className="mt-1 font-medium">
+                  {formatRate(passportReport.report.carePlans.treatment.conversion)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Generic reminder: {formatRate(passportReport.report.carePlans.genericReminderConversion)}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Recovery SLA</p>
+                <p className="mt-1 font-medium">
+                  {formatRate(passportReport.report.recovery.firstResponseWithinSla)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Owned: {formatRate(passportReport.report.recovery.ownedRate)} ·
+                  outcome checks due: {passportReport.report.recovery.outcomeChecksDue}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border p-3">
+                <p className="text-xs text-muted-foreground">Review funnel</p>
+                <p className="mt-1 font-medium">
+                  {passportReport.report.reviewFunnel.requested} →{" "}
+                  {passportReport.report.reviewFunnel.submitted} →{" "}
+                  {passportReport.report.reviewFunnel.destinationInvited} →{" "}
+                  {passportReport.report.reviewFunnel.destinationClicked}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  requested → submitted → invited → clicked (posted is never inferred)
+                </p>
+              </div>
+            </div>
+          </Card>
+        ) : null}
+
         <MobileSectionNav />
 
         <div
@@ -315,6 +539,9 @@ export function AdminDashboard() {
               meta: `${booking.itemTitle || "Service"} · ${booking.scheduledDate} · ${booking.arrivalWindowLabel} · ${formatCurrency(booking.priceTotal, booking.currency)}`,
               status: booking.status,
               priority: booking.status === "requested" ? "high" : "normal",
+              href: booking.contactId
+                ? `/admin/customers/${booking.contactId}`
+                : undefined,
             }))}
           />
           <StagePanel
@@ -421,41 +648,213 @@ export function AdminDashboard() {
             }))}
           />
           <StagePanel
+            icon={<HeartPulse />}
+            title="Care due"
+            empty="No asset care plans yet. Complete a job with a serviced asset to draft one."
+            nextAction={
+              careDue?.counts
+                ? `Overdue ${careDue.counts.overdue} · due in 30d ${careDue.counts.dueSoon} · drafts ${careDue.counts.drafts} · booked again ${careDue.counts.converted}`
+                : "Asset care plans send one named reminder per plan; open the Customer Passport for full context."
+            }
+            rows={(careDue?.plans ?? []).map((plan) => {
+              const overdue =
+                plan.status === "scheduled" &&
+                plan.dueAt !== null &&
+                plan.dueAt < (careDue?.now ?? now);
+              const careAction = (
+                action: "schedule" | "send_now" | "pause" | "resume" | "dismiss" | "callback",
+                eventKey: "care_scheduled" | "care_sent" | "care_paused" | "care_resumed" | "care_dismissed" | "care_callback"
+              ) =>
+                ops.runAction(
+                  plan.id,
+                  eventKey,
+                  () =>
+                    demoCarePlanAction({
+                      planId: plan.id as never,
+                      action,
+                    }),
+                  `${plan.serviceLabel ?? "Routine care"} — ${plan.asset?.displayName ?? "asset"}`
+                );
+              return {
+                id: plan.id,
+                title: `${plan.serviceLabel ?? "Routine care"} — ${plan.asset?.displayName ?? "asset"}`,
+                meta: [
+                  plan.contact?.name,
+                  plan.asset?.location,
+                  plan.dueAt ? `due ${new Date(plan.dueAt).toLocaleDateString("en-GB")}` : "no date",
+                  plan.experimentPath === "control" ? "control cohort" : null,
+                  plan.contact?.optOut ? "opted out" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+                status: plan.status,
+                priority: overdue ? ("high" as const) : ("normal" as const),
+                action:
+                  plan.experimentPath === "treatment" &&
+                  ["draft", "scheduled", "paused"].includes(plan.status) ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {plan.status === "draft" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                          onClick={() => careAction("schedule", "care_scheduled")}
+                        >
+                          Schedule
+                        </Button>
+                      ) : null}
+                      {plan.status === "scheduled" ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                            onClick={() => careAction("send_now", "care_sent")}
+                          >
+                            Send now
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                            onClick={() => careAction("pause", "care_paused")}
+                          >
+                            Pause
+                          </Button>
+                        </>
+                      ) : null}
+                      {plan.status === "paused" ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                          onClick={() => careAction("resume", "care_resumed")}
+                        >
+                          Resume
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                        onClick={() => careAction("callback", "care_callback")}
+                      >
+                        Callback
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={!convexReady || ops.rowStates[plan.id] === "saving"}
+                        onClick={() => careAction("dismiss", "care_dismissed")}
+                      >
+                        Dismiss
+                      </Button>
+                      <ActionFeedback state={ops.rowStates[plan.id]} />
+                    </div>
+                  ) : undefined,
+              };
+            })}
+          />
+          <StagePanel
             icon={<MessageSquare />}
             title="Customer service"
             empty="No open cases."
-            nextAction="Low internal reviews will create recovery cases."
-            rows={dashboard.cases.map((item) => ({
-              id: item._id,
-              title: item.summary,
-              meta: "service recovery",
-              status: item.status,
-              priority: item.status === "open" ? "high" : "low",
-              action:
-                item.status === "open" ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={!convexReady || ops.rowStates[item._id] === "saving"}
-                      onClick={() =>
-                        ops.runAction(
-                          item._id,
-                          "case_resolved",
-                          () =>
-                            resolveCustomerServiceCase({
-                              caseId: item._id as never,
-                            }),
-                          item.summary
-                        )
-                      }
-                    >
-                      Resolve
-                    </Button>
-                    <ActionFeedback state={ops.rowStates[item._id]} />
-                  </div>
-                ) : undefined,
-            }))}
+            nextAction="Low internal reviews open owned recovery cases; respond within one business day and resolve with a code."
+            rows={dashboard.cases.map((item) => {
+              const responseOverdue =
+                item.status === "open" &&
+                !item.firstRespondedAt &&
+                typeof item.responseDueAt === "number" &&
+                item.responseDueAt < now;
+              const outcomeDue =
+                item.status === "resolved" &&
+                !item.outcome &&
+                typeof item.outcomeCheckAt === "number" &&
+                item.outcomeCheckAt <= now;
+              const metaParts = [
+                item.status === "open" && item.responseDueAt
+                  ? item.firstRespondedAt
+                    ? "responded"
+                    : `respond by ${new Date(item.responseDueAt).toLocaleString("en-GB")}`
+                  : null,
+                responseOverdue ? "SLA overdue" : null,
+                item.resolutionCode ? `resolved: ${item.resolutionCode}` : null,
+                item.outcome ? `outcome: ${item.outcome}` : outcomeDue ? "7-day outcome check due" : null,
+              ].filter(Boolean);
+              return {
+                id: item._id,
+                title: item.summary,
+                meta: metaParts.length > 0 ? metaParts.join(" · ") : "service recovery",
+                status: item.status,
+                priority:
+                  item.status === "open" || outcomeDue
+                    ? ("high" as const)
+                    : ("low" as const),
+                action:
+                  item.status === "open" ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!item.firstRespondedAt ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!convexReady || ops.rowStates[item._id] === "saving"}
+                          onClick={() =>
+                            ops.runAction(
+                              item._id,
+                              "case_responded",
+                              () =>
+                                demoRecoveryCaseAction({
+                                  caseId: item._id as never,
+                                  action: "respond",
+                                }),
+                              item.summary
+                            )
+                          }
+                        >
+                          Mark responded
+                        </Button>
+                      ) : null}
+                      <RecoveryResolveControl
+                        disabled={!convexReady || ops.rowStates[item._id] === "saving"}
+                        onResolve={(code) =>
+                          ops.runAction(
+                            item._id,
+                            "case_resolved",
+                            () =>
+                              demoRecoveryCaseAction({
+                                caseId: item._id as never,
+                                action: "resolve",
+                                resolutionCode: code as never,
+                              }),
+                            item.summary
+                          )
+                        }
+                      />
+                      <ActionFeedback state={ops.rowStates[item._id]} />
+                    </div>
+                  ) : outcomeDue ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <RecoveryOutcomeControl
+                        disabled={!convexReady || ops.rowStates[item._id] === "saving"}
+                        onRecord={(outcome) =>
+                          ops.runAction(
+                            item._id,
+                            "case_outcome",
+                            () =>
+                              demoRecoveryCaseAction({
+                                caseId: item._id as never,
+                                action: "outcome",
+                                outcome: outcome as never,
+                              }),
+                            item.summary
+                          )
+                        }
+                      />
+                      <ActionFeedback state={ops.rowStates[item._id]} />
+                    </div>
+                  ) : undefined,
+              };
+            })}
           />
           <StagePanel
             icon={<Send />}

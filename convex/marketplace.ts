@@ -3,6 +3,7 @@ import {
   mutation,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
@@ -13,6 +14,20 @@ import {
 } from "../src/lib/booking";
 import { nextDeliverableTime } from "./quietHours";
 import { requireUnauthenticatedOpsEnabled } from "./demoOps";
+import {
+  findTreatmentCarePlanForBooking,
+  markBookAgainConverted,
+} from "./assetCarePlans";
+import { resolveCustomerCarePassportSettings } from "./customerCarePassport";
+import {
+  hasOpenRecoveryCaseForBooking,
+  openRecoveryCase,
+} from "./serviceRecovery";
+import { recordJobAssetCloseouts } from "./passportCloseout";
+import {
+  assetCloseoutArg,
+  type AssetCloseoutInput,
+} from "./passportCloseoutArgs";
 import { optionalHttpUrl } from "../src/lib/public-url";
 
 const fallbackCover =
@@ -105,6 +120,7 @@ function addMonths(timestamp: number, months: number) {
 export async function upsertContact(
   ctx: MutationCtx,
   args: {
+    placeId: Id<"places">;
     name?: string;
     customerContact?: string;
     contactChannel?: string;
@@ -112,25 +128,76 @@ export async function upsertContact(
 ) {
   const now = Date.now();
   const contactText = args.customerContact?.trim();
-  let existing: Doc<"contacts"> | null = null;
+  const normalizedEmail = contactText?.includes("@")
+    ? normalizeContactEmail(contactText)
+    : undefined;
+  const normalizedPhone =
+    contactText && !contactText.includes("@")
+      ? normalizeContactPhone(contactText)
+      : undefined;
+  const normalizedLine =
+    args.contactChannel === "line" && contactText
+      ? normalizeContactLine(contactText)
+      : undefined;
 
-  if (contactText && /@/.test(contactText)) {
-    existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_email", (q) => q.eq("email", contactText))
-      .first();
+  const candidates = new Map<string, Doc<"contacts">>();
+  const addCandidates = (rows: Doc<"contacts">[]) => {
+    for (const row of rows) candidates.set(row._id, row);
+  };
+  if (normalizedEmail) {
+    addCandidates(
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_normalized_email", (q) =>
+          q.eq("normalizedEmail", normalizedEmail)
+        )
+        .collect()
+    );
   }
-  if (!existing && contactText) {
-    existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_phone", (q) => q.eq("phone", contactText))
-      .first();
+  if (normalizedPhone) {
+    addCandidates(
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_normalized_phone", (q) =>
+          q.eq("normalizedPhone", normalizedPhone)
+        )
+        .collect()
+    );
   }
-  if (!existing && args.contactChannel === "line" && contactText) {
-    existing = await ctx.db
-      .query("contacts")
-      .withIndex("by_line_user", (q) => q.eq("lineUserId", contactText))
-      .first();
+  if (normalizedLine) {
+    addCandidates(
+      await ctx.db
+        .query("contacts")
+        .withIndex("by_normalized_line", (q) =>
+          q.eq("normalizedLine", normalizedLine)
+        )
+        .collect()
+    );
+  }
+  // Legacy rows may not have normalized keys yet. Exact raw lookups keep them
+  // reusable, but only after the merchant relationship check below.
+  if (contactText) {
+    if (normalizedEmail) {
+      const row = await ctx.db
+        .query("contacts")
+        .withIndex("by_email", (q) => q.eq("email", contactText))
+        .first();
+      if (row) candidates.set(row._id, row);
+    } else {
+      const row = await ctx.db
+        .query("contacts")
+        .withIndex("by_phone", (q) => q.eq("phone", contactText))
+        .first();
+      if (row) candidates.set(row._id, row);
+    }
+  }
+
+  let existing: Doc<"contacts"> | null = null;
+  for (const candidate of candidates.values()) {
+    if (await contactBelongsToPlace(ctx, candidate._id, args.placeId)) {
+      existing = candidate;
+      break;
+    }
   }
 
   const patch = {
@@ -140,6 +207,9 @@ export async function upsertContact(
     ...(args.contactChannel === "line" && contactText
       ? { lineUserId: contactText }
       : {}),
+    normalizedEmail,
+    normalizedPhone,
+    normalizedLine,
     ...(args.contactChannel ? { primaryChannel: args.contactChannel as never } : {}),
     lastSeenAt: now,
   };
@@ -154,6 +224,82 @@ export async function upsertContact(
     firstSeenAt: now,
     bookingCount: 0,
   });
+}
+
+export function normalizeContactEmail(value: string) {
+  const normalized = value.trim().toLowerCase();
+  return normalized || undefined;
+}
+
+export function normalizeContactLine(value: string) {
+  const normalized = value.trim();
+  return normalized || undefined;
+}
+
+export function normalizeContactPhone(value: string) {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return undefined;
+  if (digits.startsWith("66")) return `+${digits}`;
+  if (digits.startsWith("0")) return `+66${digits.slice(1)}`;
+  return `+${digits}`;
+}
+
+async function contactBelongsToPlace(
+  ctx: MutationCtx,
+  contactId: Id<"contacts">,
+  placeId: Id<"places">
+) {
+  const related = await Promise.all([
+    ctx.db
+      .query("leads")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("bookings")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("quotes")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("payments")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("reviews")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("retentionReminders")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("customerServiceCases")
+      .withIndex("by_place_contact_created", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+    ctx.db
+      .query("customerProperties")
+      .withIndex("by_place_contact", (q) =>
+        q.eq("placeId", placeId).eq("contactId", contactId)
+      )
+      .first(),
+  ]);
+  return related.some(Boolean);
 }
 
 type NotificationType = Doc<"notifications">["type"];
@@ -175,6 +321,7 @@ export async function queueNotification(
     quoteId?: Id<"quotes">;
     reminderId?: Id<"retentionReminders">;
     reviewId?: Id<"reviews">;
+    carePlanId?: Id<"assetCarePlans">;
     contactId?: Id<"contacts">;
   }
 ) {
@@ -185,6 +332,7 @@ export async function queueNotification(
     quoteId: args.quoteId,
     reminderId: args.reminderId,
     reviewId: args.reviewId,
+    carePlanId: args.carePlanId,
     contactId: args.contactId,
     type: args.type,
     channel: args.channel,
@@ -479,6 +627,7 @@ export const createLead = mutation({
   },
   handler: async (ctx, args) => {
     const contactId = await upsertContact(ctx, {
+      placeId: args.placeId,
       name: args.customerName,
       customerContact: args.customerContact,
       contactChannel: args.contactChannel,
@@ -532,6 +681,9 @@ export const createBooking = mutation({
       v.literal("monthly")
     ),
     attribution: attributionArg,
+    // Present when the customer arrived through a Book Again link; links the
+    // new booking back to its care plan or generic reminder as `converted`.
+    bookAgainToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const place = await ctx.db.get(args.placeId);
@@ -579,6 +731,7 @@ export const createBooking = mutation({
     const status = model === "instant" ? "confirmed" : "requested";
     const now = Date.now();
     const contactId = await upsertContact(ctx, {
+      placeId: args.placeId,
       name: args.customerName,
       customerContact: args.customerContact,
       contactChannel: args.contactChannel,
@@ -647,7 +800,19 @@ export const createBooking = mutation({
       await queueBookingLifecycleNotifications(ctx, bookingDoc);
     }
 
-    return { bookingId, leadId, status, bookingModel: model };
+    // Book Again linkage: the care plan (or generic reminder) that produced
+    // this booking is marked converted; the booking itself stays an
+    // independent commercial record.
+    let bookAgainConversion: "care_plan" | "generic_reminder" | null = null;
+    if (args.bookAgainToken) {
+      bookAgainConversion = await markBookAgainConverted(ctx, {
+        token: args.bookAgainToken,
+        placeId: args.placeId,
+        bookingId,
+      });
+    }
+
+    return { bookingId, leadId, status, bookingModel: model, bookAgainConversion };
   },
 });
 
@@ -1442,11 +1607,19 @@ export const updateJobStatus = mutation({
     ),
     beforePhotoUrl: v.optional(v.string()),
     afterPhotoUrl: v.optional(v.string()),
+    // Passport closeout (Phase 2): recorded atomically with the completion.
+    assetCloseouts: v.optional(v.array(assetCloseoutArg)),
+    completionSummary: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     requireUnauthenticatedOpsEnabled();
     const job = await ctx.db.get(args.jobId);
     if (!job) throw new Error("Job not found.");
+    // A retried completion is a no-op: completedAt and the recorded asset
+    // history must never be rewritten by a second click or a replayed call.
+    if (args.status === "completed" && job.status === "completed") {
+      return args.jobId;
+    }
     // Workflow guard: jobs move forward through the status order (or cancel).
     // Same-status updates are allowed so photo uploads during "working" work.
     assertJobTransition(job.status, args.status);
@@ -1471,11 +1644,51 @@ export const updateJobStatus = mutation({
       if (beforePhotos.length === 0 || afterPhotos.length === 0) {
         throw new Error("Before and after photos are required before completion.");
       }
+      // Passport evidence gate: closeouts require the completion summary the
+      // asset event will preserve as work-performed evidence.
+      if (
+        args.assetCloseouts &&
+        args.assetCloseouts.length > 0 &&
+        !(args.completionSummary?.trim() || job.completionSummary)
+      ) {
+        throw new Error(
+          "A completion summary is required when recording serviced assets."
+        );
+      }
       patch.completedAt = Date.now();
       patch.customerSignoff = true;
+      if (args.completionSummary?.trim()) {
+        patch.completionSummary = args.completionSummary.trim();
+      }
+      // The demo console displays the checklist as fully done once completed;
+      // persist that so downstream consumers see consistent evidence.
+      patch.checklistDone = job.checklist.map((_, index) => index);
       await ctx.db.patch(job.bookingId, { status: "completed" });
     }
     await ctx.db.patch(args.jobId, patch);
+
+    // Passport closeout (Phase 2): only on the transition into completed, in
+    // the same transaction as the completion so a retry (already completed →
+    // transition rejected) can never duplicate asset history.
+    if (
+      args.status === "completed" &&
+      job.status !== "completed" &&
+      args.assetCloseouts &&
+      args.assetCloseouts.length > 0
+    ) {
+      const booking = await ctx.db.get(job.bookingId);
+      const place = booking ? await ctx.db.get(booking.placeId) : null;
+      const completedJob = await ctx.db.get(args.jobId);
+      if (booking && place && completedJob) {
+        await recordJobAssetCloseouts(ctx, {
+          place,
+          booking,
+          job: completedJob,
+          closeouts: args.assetCloseouts as AssetCloseoutInput[],
+          actor: { technicianId: job.technicianId },
+        });
+      }
+    }
 
     // Queue the en-route notice once, only on the transition into on_the_way
     // (same-status photo updates must not re-queue it).
@@ -1604,6 +1817,16 @@ async function ensurePostPaymentRecords(
     .first();
   if (existingRetention) return;
 
+  // Reminder-path exclusivity (Passport Phase 3): if this booking's closeout
+  // drafted a treatment care plan, the asset path owns the follow-up message
+  // and no generic reminder is created for the same work.
+  const treatmentPlan = await findTreatmentCarePlanForBooking(
+    ctx,
+    booking.placeId,
+    booking._id
+  );
+  if (treatmentPlan) return;
+
   const item = booking.itemId ? await ctx.db.get(booking.itemId) : null;
   const interval =
     item?.booking?.serviceIntervalMonths ??
@@ -1646,6 +1869,30 @@ async function ensurePostPaymentRecords(
   });
 }
 
+// Public-review invitation eligibility (Passport Phase 4): only after a 4–5
+// star internal submission, with a configured destination, and never while a
+// recovery case for the booking is open. Shared by the read and the
+// click-tracking paths so neither can drift.
+async function resolveReviewInvitation(
+  ctx: QueryCtx | MutationCtx,
+  review: Doc<"reviews">
+): Promise<{ label: string; url: string } | null> {
+  if (review.status !== "submitted" || (review.rating ?? 0) < 4) return null;
+  if (
+    review.bookingId &&
+    (await hasOpenRecoveryCaseForBooking(ctx, review.bookingId))
+  ) {
+    return null;
+  }
+  const settings = await resolveCustomerCarePassportSettings(
+    ctx,
+    review.placeId
+  );
+  return settings.enabled && settings.reviewDestination
+    ? settings.reviewDestination
+    : null;
+}
+
 export const getReviewByToken = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
@@ -1655,7 +1902,27 @@ export const getReviewByToken = query({
       .first();
     if (!review) return null;
     const place = await ctx.db.get(review.placeId);
-    return { review, place };
+    const publicReviewInvitation = await resolveReviewInvitation(ctx, review);
+    return { review, place, publicReviewInvitation };
+  },
+});
+
+// Track that the customer tapped through to the public review destination.
+// This records the click only — a posted public review is never inferred —
+// and only for a review that is actually eligible for an invitation.
+export const trackReviewDestinationClick = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const review = await ctx.db
+      .query("reviews")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+    if (!review) return null;
+    if (!(await resolveReviewInvitation(ctx, review))) return null;
+    if (!review.destinationClickedAt) {
+      await ctx.db.patch(review._id, { destinationClickedAt: Date.now() });
+    }
+    return review._id;
   },
 });
 
@@ -1680,6 +1947,14 @@ export const submitInternalReview = mutation({
       status: "submitted",
       submittedAt: Date.now(),
     });
+    if (args.rating >= 4) {
+      // Record that an eligible public-review invitation was actually shown
+      // (funnel truth for Phase 5); the posted review is never inferred.
+      const updated = await ctx.db.get(review._id);
+      if (updated && (await resolveReviewInvitation(ctx, updated))) {
+        await ctx.db.patch(review._id, { destinationInvitedAt: Date.now() });
+      }
+    }
     if (args.rating <= 3) {
       // A review has at most a handful of cases ever opened against it, so
       // scoping by the reviewId index and checking status in memory stays
@@ -1690,16 +1965,17 @@ export const submitInternalReview = mutation({
         .collect();
       const existingCase = casesForReview.find((c) => c.status === "open");
       if (!existingCase) {
-        await ctx.db.insert("customerServiceCases", {
+        // Shared opening path (Phase 4): owner + response deadline set
+        // immediately, audited.
+        await openRecoveryCase(ctx, {
           placeId: review.placeId,
           contactId: review.contactId,
           bookingId: review.bookingId,
           reviewId: review._id,
           type: "bad_review",
           priority: "high",
-          status: "open",
           summary: `Low review score: ${args.rating}/5`,
-          createdAt: Date.now(),
+          actor: null,
         });
       }
     }
@@ -1724,21 +2000,54 @@ export const updateRetentionReminderStatus = mutation({
   },
 });
 
-export const resolveCustomerServiceCase = mutation({
-  args: { caseId: v.id("customerServiceCases") },
-  handler: async (ctx, args) => {
-    requireUnauthenticatedOpsEnabled();
-    await ctx.db.patch(args.caseId, {
-      status: "resolved",
-      resolvedAt: Date.now(),
-    });
-    return args.caseId;
-  },
-});
+// NOTE: the old code-less resolveCustomerServiceCase demo mutation was
+// removed in Phase 4 — a recovery case cannot become resolved without a
+// resolution code. Use serviceRecovery.demoRecoveryCaseAction instead.
 
 export const getBookAgainByToken = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
+    // Asset care plan token (Passport Phase 3): the Book Again screen names
+    // the exact asset, its location, and the property it lives at.
+    const plan = await ctx.db
+      .query("assetCarePlans")
+      .withIndex("by_token", (q) => q.eq("bookAgainToken", args.token))
+      .first();
+    if (plan) {
+      const [place, asset, property, event] = await Promise.all([
+        ctx.db.get(plan.placeId),
+        ctx.db.get(plan.assetId),
+        ctx.db.get(plan.propertyId),
+        plan.sourceServiceEventId ? ctx.db.get(plan.sourceServiceEventId) : null,
+      ]);
+      const booking = event?.bookingId ? await ctx.db.get(event.bookingId) : null;
+      const item = booking?.itemId ? await ctx.db.get(booking.itemId) : null;
+      return {
+        kind: "care_plan" as const,
+        reminder: {
+          _id: plan._id,
+          serviceLabel: plan.serviceLabel ?? item?.title ?? "Routine care",
+          dueAt: plan.dueAt ?? Date.now(),
+          status: plan.status,
+        },
+        carePlan: {
+          id: plan._id,
+          asset: asset
+            ? { displayName: asset.displayName, location: asset.location, category: asset.category }
+            : null,
+          property: property
+            ? { label: property.label, confirmedAddress: property.confirmedAddress }
+            : null,
+          lastService: event
+            ? { serviceType: event.serviceType, occurredAt: event.occurredAt }
+            : null,
+        },
+        place: place ? { name: place.name, slug: place.slug } : null,
+        item,
+        booking,
+      };
+    }
+
     const reminder = await ctx.db
       .query("retentionReminders")
       .withIndex("by_token", (q) => q.eq("bookAgainToken", args.token))
@@ -1751,7 +2060,7 @@ export const getBookAgainByToken = query({
       reminder.bookingId ? ctx.db.get(reminder.bookingId) : null,
     ]);
 
-    return { reminder, place, item, booking };
+    return { kind: "generic" as const, reminder, carePlan: null, place, item, booking };
   },
 });
 

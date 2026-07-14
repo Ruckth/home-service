@@ -23,6 +23,9 @@ type Review = {
 type ReviewDetail = {
   review: Review;
   place: { name: string; facebookUrl?: string } | null;
+  // Present only when the internal rating is 4–5, a destination is
+  // configured, and no recovery case for the booking is open.
+  publicReviewInvitation?: { label: string; url: string } | null;
 };
 
 export function ReviewPage({ token }: { token: string }) {
@@ -33,6 +36,9 @@ export function ReviewPage({ token }: { token: string }) {
   ) as ReviewDetail | null | undefined;
   const review = detail?.review;
   const submitReview = useMutation(api.marketplace.submitInternalReview);
+  const trackDestinationClick = useMutation(
+    api.marketplace.trackReviewDestinationClick
+  );
   const [rating, setRating] = useState(5);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">(
     "idle"
@@ -102,17 +108,22 @@ export function ReviewPage({ token }: { token: string }) {
                 <div className="rounded-lg border border-border p-4 text-sm">
                   <p className="font-medium">Public review next</p>
                   <p className="mt-1 leading-6 text-muted-foreground">
-                    A connected merchant can route happy customers to their
-                    public review profile after the internal review is captured.
+                    {detail?.publicReviewInvitation
+                      ? "If you have a moment, sharing your experience publicly helps this team a lot."
+                      : "A connected merchant can route happy customers to their public review profile after the internal review is captured."}
                   </p>
-                  {detail?.place?.facebookUrl ? (
+                  {detail?.publicReviewInvitation ? (
                     <Button asChild variant="outline" className="mt-3 w-full">
                       <a
-                        href={detail.place.facebookUrl}
+                        href={detail.publicReviewInvitation.url}
                         target="_blank"
                         rel="noreferrer"
+                        onClick={() => {
+                          // Click is tracked; a posted review is never assumed.
+                          void trackDestinationClick({ token });
+                        }}
                       >
-                        Continue to Facebook
+                        Continue to {detail.publicReviewInvitation.label}
                       </a>
                     </Button>
                   ) : null}

@@ -4,8 +4,13 @@ import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMembership, AuthorizationError } from "./permissions";
 import { recordEvent } from "./audit";
+import { resolveCustomerCarePassportSettings } from "./customerCarePassport";
 import { queueNotification } from "./marketplace";
 import { nextDeliverableTime } from "./quietHours";
+import {
+  hasOpenRecoveryCaseForBooking,
+  openRecoveryCase,
+} from "./serviceRecovery";
 
 // Authorized retention automation (Task Group 05). Every automation writes an
 // `automationRuns` ledger row keyed by a stable dedupe key, so reprocessing a
@@ -164,26 +169,17 @@ export const recordSatisfactionFeedback = mutation({
         }
       }
 
-      // Open an urgent recovery case in the owned queue.
-      const caseId = await ctx.db.insert("customerServiceCases", {
+      // Open an urgent recovery case in the owned queue with an accountable
+      // owner and a first-response deadline (Phase 4).
+      const caseId = await openRecoveryCase(ctx, {
         placeId: args.placeId,
         contactId: booking.contactId,
         bookingId: args.bookingId,
         reviewId: review?._id,
         type: "bad_review",
         priority: "high",
-        status: "open",
         summary: `Negative feedback (${rating}/5)${args.comment ? `: ${args.comment.trim()}` : ""}`,
-        createdAt: now,
-      });
-      await recordEvent(ctx, {
-        placeId: args.placeId,
         actor: user,
-        entityTable: "customerServiceCases",
-        entityId: caseId,
-        action: "recovery.opened",
-        summary: `Recovery case opened for ${booking.customerName} (${rating}/5)`,
-        data: { bookingId: args.bookingId, rating },
       });
       return { outcome: "recovery" as const, rating, caseId };
     }
@@ -208,6 +204,45 @@ export const recordSatisfactionFeedback = mutation({
       return { outcome: "suppressed" as const, rating, caseId: undefined };
     }
 
+    // Phase 4 eligibility gates: a booking with an open recovery case never
+    // receives a public-review invitation, and (per the Phase 0 contract)
+    // Passport merchants need a configured HTTPS destination — no
+    // destination means no invitation.
+    if (await hasOpenRecoveryCaseForBooking(ctx, args.bookingId)) {
+      await ctx.db.insert("automationRuns", {
+        placeId: args.placeId,
+        rule: "review_request",
+        dedupeKey: reviewDedupe,
+        bookingId: args.bookingId,
+        contactId: booking.contactId,
+        status: "suppressed",
+        reason: "open_recovery_case",
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { outcome: "suppressed" as const, rating, caseId: undefined };
+    }
+    const passportSettings = await resolveCustomerCarePassportSettings(
+      ctx,
+      args.placeId
+    );
+    if (passportSettings.enabled && !passportSettings.reviewDestination) {
+      await ctx.db.insert("automationRuns", {
+        placeId: args.placeId,
+        rule: "review_request",
+        dedupeKey: reviewDedupe,
+        bookingId: args.bookingId,
+        contactId: booking.contactId,
+        status: "suppressed",
+        reason: "no_review_destination",
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { outcome: "suppressed" as const, rating, caseId: undefined };
+    }
+    const destination =
+      passportSettings.enabled ? passportSettings.reviewDestination : null;
+
     const notificationId = await queueNotification(ctx, {
       placeId: args.placeId,
       bookingId: args.bookingId,
@@ -216,8 +251,14 @@ export const recordSatisfactionFeedback = mutation({
       type: "review_request",
       channel: booking.contactChannel,
       scheduledAt: nextDeliverableTime(now),
-      message: `Thanks ${booking.customerName}! Glad it went well — would you leave us a quick review?`,
+      message: destination
+        ? `Thanks ${booking.customerName}! Glad it went well — would you share it on ${destination.label}? ${destination.url}`
+        : `Thanks ${booking.customerName}! Glad it went well — would you leave us a quick review?`,
     });
+    if (destination && review) {
+      // Track the invitation itself; a posted public review is never inferred.
+      await ctx.db.patch(review._id, { destinationInvitedAt: now });
+    }
     await ctx.db.insert("automationRuns", {
       placeId: args.placeId,
       rule: "review_request",

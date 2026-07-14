@@ -13,7 +13,7 @@ import {
   Sparkles,
   Zap,
 } from "lucide-react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,17 +59,36 @@ export function BookingPanel({
   bookableItems,
   convexReady,
   attribution,
+  bookAgainToken,
 }: {
   place: Place;
   bookableItems: ServiceItem[];
   convexReady: boolean;
   attribution?: Attribution;
+  bookAgainToken?: string;
 }) {
   const createBooking = useMutation(api.marketplace.createBooking);
 
-  const [selectedItemId, setSelectedItemId] = useState(
-    () => bookableItems[0]?._id ?? bookableItems[0]?.title ?? ""
-  );
+  // Empty until the visitor picks a service; the effective selection below
+  // falls back to the Book Again context or the first bookable item.
+  const [pickedItemId, setPickedItemId] = useState("");
+
+  // Book Again arrivals preselect the service the reminder was about, so the
+  // conversion matches the care plan's original work by default. The customer
+  // may still change time/address (or the service) freely.
+  const bookAgainDetail = useQuery(
+    api.marketplace.getBookAgainByToken,
+    convexReady && bookAgainToken ? { token: bookAgainToken } : "skip"
+  ) as { booking?: { itemId?: string } | null; item?: { _id?: string } | null } | null | undefined;
+  const bookAgainItemId =
+    (bookAgainDetail?.booking?.itemId as string | undefined) ??
+    (bookAgainDetail?.item?._id as string | undefined);
+
+  const selectedItemId =
+    pickedItemId ||
+    (bookAgainItemId && bookableItems.some((item) => item._id === bookAgainItemId)
+      ? bookAgainItemId
+      : (bookableItems[0]?._id ?? bookableItems[0]?.title ?? ""));
 
   const selectedItem = useMemo(() => {
     return (
@@ -126,7 +145,7 @@ export function BookingPanel({
     arrivalWindows[0];
 
   function resetItem(nextId: string) {
-    setSelectedItemId(nextId);
+    setPickedItemId(nextId);
     const next = bookableItems.find(
       (item) => (item._id ?? item.title) === nextId
     );
@@ -180,6 +199,7 @@ export function BookingPanel({
         bookingInput: input,
         recurrence: cadence,
         ...(attribution ? { attribution } : {}),
+        ...(bookAgainToken ? { bookAgainToken } : {}),
       });
       setBookingRef(result.bookingId as string);
       setStatus(result.status === "confirmed" ? "confirmed" : "requested");

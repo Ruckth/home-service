@@ -163,6 +163,7 @@ function PlaceView({
   convexReady: boolean;
 }) {
   const [attribution, setAttribution] = useState<Attribution>();
+  const [bookAgainToken, setBookAgainToken] = useState<string>();
   const galleryItems = useMemo(
     () =>
       place.galleryImageUrls.map((imageUrl, index) => ({
@@ -190,6 +191,10 @@ function PlaceView({
   useEffect(() => {
     const timeout = window.setTimeout(() => {
       setAttribution(captureAttributionFromLocation());
+      // Book Again arrivals carry ?again=<token>; the booking submit links
+      // the new booking back to its care plan / reminder as converted.
+      const again = new URLSearchParams(window.location.search).get("again");
+      if (again) setBookAgainToken(again);
     }, 0);
     return () => window.clearTimeout(timeout);
   }, []);
@@ -316,6 +321,7 @@ function PlaceView({
                 bookableItems={bookableItems}
                 convexReady={convexReady}
                 attribution={attribution}
+                bookAgainToken={bookAgainToken}
               />
             ) : null}
           </div>

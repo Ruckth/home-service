@@ -13,6 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useMutation } from "convex/react";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -101,7 +102,18 @@ export function LeadInbox({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-medium">{lead.customerName}</p>
+                  <p className="font-medium">
+                    {lead.contactId ? (
+                      <Link
+                        className="underline-offset-4 hover:underline"
+                        href={`/admin/customers/${lead.contactId}`}
+                      >
+                        {lead.customerName}
+                      </Link>
+                    ) : (
+                      lead.customerName
+                    )}
+                  </p>
                   <PriorityBadge
                     priority={lead.status === "new" ? "high" : "normal"}
                   />

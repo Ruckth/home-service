@@ -19,7 +19,12 @@ type TableName =
   | "reviews"
   | "retentionReminders"
   | "customerServiceCases"
-  | "automationRuns";
+  | "automationRuns"
+  | "customerCarePassportSettings"
+  | "customerProperties"
+  | "serviceAssets"
+  | "assetServiceEvents"
+  | "assetCarePlans";
 
 export type AuditActor = Pick<Doc<"users">, "_id" | "name"> | null;
 
@@ -28,6 +33,11 @@ export async function recordEvent(
   ctx: MutationCtx,
   args: {
     placeId: Id<"places">;
+    contactId?: Id<"contacts">;
+    propertyId?: Id<"customerProperties">;
+    assetId?: Id<"serviceAssets">;
+    sourceKey?: string;
+    occurredAt?: number;
     actor: AuditActor;
     entityTable: TableName;
     entityId: string;
@@ -38,6 +48,10 @@ export async function recordEvent(
 ): Promise<Id<"auditEvents">> {
   return ctx.db.insert("auditEvents", {
     placeId: args.placeId,
+    contactId: args.contactId,
+    propertyId: args.propertyId,
+    assetId: args.assetId,
+    sourceKey: args.sourceKey,
     actorUserId: args.actor?._id,
     actorName: args.actor?.name,
     entityTable: args.entityTable,
@@ -45,7 +59,7 @@ export async function recordEvent(
     action: args.action,
     summary: args.summary,
     data: args.data,
-    createdAt: Date.now(),
+    createdAt: args.occurredAt ?? Date.now(),
   });
 }
 
